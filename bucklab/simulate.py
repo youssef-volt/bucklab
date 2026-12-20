@@ -1,0 +1,138 @@
+"""The converter in the time domain: two states, three phases, and a diode that will not go backwards.
+
+The closed forms in `converter.py` are the textbook ones, and the only way to know they describe the
+circuit they claim to is to run that circuit and compare. This integrates the inductor current and the
+output voltage over many switching periods: the switch closed, the switch open with the diode carrying
+the current, and - once the current reaches zero - neither conducting, which is discontinuous
+conduction and is where a light load stops behaving like the continuous form.
+
+The integrator is classical RK4 at a step fine enough that halving it changes nothing at the printed
+precision; `step_check` measures that rather than asserting it.
+
+Two details decide whether the answer is the circuit's or the transient's. The run starts at the
+analytic steady state rather than at a guess, because a lossless-ish LC tank rings for hundreds of
+periods and a one-period window would report the ring's slope as a steady-state number. And the
+averages are taken over many whole periods while the ripple is taken over one, because a converter
+whose loop is open can beat against its own resonance.
+"""
+
+from __future__ import annotations
+
+
+def steady_vout(vin_v, duty_v, i_out_a=0.0, rds_on_ohm=0.0, dcr_ohm=0.0, vf_v=0.0):
+    """The output voltage the volt-second balance gives for this duty, V."""
+    return duty_v * (vin_v - i_out_a * rds_on_ohm) - i_out_a * dcr_ohm - (1.0 - duty_v) * vf_v
+
+
+def run(vin_v: float, duty_v: float, inductance_h: float, capacitance_f: float, fsw_hz: float,
+        i_out_a: float, rds_on_ohm: float = 0.0, dcr_ohm: float = 0.0, vf_v: float = 0.0,
+        settle_periods: int = 2000, settle_steps: int = 400, measure_periods: int = 20,
+        steps_per_period: int = 1000, trace: bool = False):
+    """Integrate the converter and report what the last periods did.
+
+    The run settles at a coarse step - the tank's ring is slow and its amplitude is what matters -
+    and then measures at a fine one, so the step size is spent where the answer is read rather than
+    where the transient is dying. Returns the mean output voltage and mean input current over the
+    last `measure_periods` periods,
+    the peak-to-peak ripple of the inductor current and of the output voltage over the final period,
+    and whether the current reached zero in it - the difference between continuous and
+    discontinuous conduction.
+    """
+    if inductance_h <= 0.0 or capacitance_f <= 0.0 or fsw_hz <= 0.0:
+        raise ValueError("L, C and f must be positive")
+    if not 0.0 < duty_v < 1.0:
+        raise ValueError("the duty must be inside (0, 1)")
+    if steps_per_period < 10:
+        raise ValueError("at least ten steps per period")
+    period = 1.0 / fsw_hz
+    dt = period / steps_per_period
+    on_steps = int(round(duty_v * steps_per_period))
+    il = i_out_a
+    vc = steady_vout(vin_v, duty_v, i_out_a, rds_on_ohm, dcr_ohm, vf_v)
+
+    def deriv(il, vc, on):
+        if on:
+            dil = (vin_v - vc - il * (rds_on_ohm + dcr_ohm)) / inductance_h
+        elif il > 0.0:
+            dil = (-vc - il * dcr_ohm - vf_v) / inductance_h
+        else:
+            dil = 0.0
+        return dil, (il - i_out_a) / capacitance_f
+
+    def advance(il, vc, on, h):
+        if not on and il <= 0.0:
+            return 0.0, vc - i_out_a * h / capacitance_f
+        k1 = deriv(il, vc, on)
+        k2 = deriv(il + 0.5 * h * k1[0], vc + 0.5 * h * k1[1], on)
+        k3 = deriv(il + 0.5 * h * k2[0], vc + 0.5 * h * k2[1], on)
+        k4 = deriv(il + h * k3[0], vc + h * k3[1], on)
+        nxt_il = il + h * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]) / 6.0
+        nxt_vc = vc + h * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]) / 6.0
+        if not on and nxt_il < 0.0:
+            nxt_il = 0.0
+        return nxt_il, nxt_vc
+
+    def integrate(state, n_periods, n_steps):
+        il, vc = state
+        dt = period / n_steps
+        on_steps = int(round(duty_v * n_steps))
+        for i in range(n_periods * n_steps):
+            on = (i % n_steps) < on_steps
+            il, vc = advance(il, vc, on, dt)
+        return il, vc
+
+    il, vc = integrate((il, vc), settle_periods, settle_steps)
+
+    n_steps = steps_per_period
+    dt = period / n_steps
+    on_steps = int(round(duty_v * n_steps))
+    s_il = s_vc = s_in = 0.0
+    n = 0
+    il_lo = il_hi = il
+    vc_lo = vc_hi = vc
+    trace_t, trace_il, trace_vc = [], [], []
+    total = measure_periods * n_steps
+    last_from = total - n_steps
+    for i in range(total):
+        on = (i % n_steps) < on_steps
+        il, vc = advance(il, vc, on, dt)
+        s_il += il
+        s_vc += vc
+        if on:
+            s_in += il
+        n += 1
+        if i >= last_from:
+            il_lo, il_hi = min(il_lo, il), max(il_hi, il)
+            vc_lo, vc_hi = min(vc_lo, vc), max(vc_hi, vc)
+        if trace:
+            trace_t.append((i + 1) * dt)
+            trace_il.append(il)
+            trace_vc.append(vc)
+    out = {
+        "vout_mean_v": s_vc / n,
+        "i_in_mean_a": s_in / n,
+        "i_l_mean_a": s_il / n,
+        "vout_ripple_v": vc_hi - vc_lo,
+        "il_ripple_a": il_hi - il_lo,
+        "il_min_a": il_lo,
+        "dcm": il_lo <= 1e-9,
+        "settle_periods": settle_periods,
+        "settle_steps": settle_steps,
+        "steps_per_period": steps_per_period,
+        "measured_periods": measure_periods,
+    }
+    if trace:
+        out.update({"t": trace_t, "il": trace_il, "vout": trace_vc})
+    return out
+
+
+def step_check(vin_v=12.0, duty_v=0.4393, inductance_h=12.15e-6, capacitance_f=18.75e-6,
+               fsw_hz=400e3, i_out_a=2.0, steps=(500, 1000, 2000)):
+    """The same run at three step sizes: a number the mesh decides is not a number."""
+    out = []
+    for n in steps:
+        r = run(vin_v, duty_v, inductance_h, capacitance_f, fsw_hz, i_out_a,
+                rds_on_ohm=0.020, dcr_ohm=0.015, vf_v=0.40, settle_periods=1500,
+                settle_steps=400, measure_periods=20, steps_per_period=n)
+        out.append({"steps": n, **r})
+    return out

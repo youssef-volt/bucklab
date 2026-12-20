@@ -1,0 +1,137 @@
+"""The closed forms, and the simulation that has to agree with them."""
+
+import math
+
+import pytest
+
+from bucklab import converter as cv
+from bucklab import simulate as sim
+
+VIN, VOUT, IOUT, FSW = 12.0, 5.0, 2.0, 400e3
+RDS, DCR, VF = 0.020, 0.015, 0.40
+
+
+def design():
+    l_h = cv.inductance_for_ripple(VIN, VOUT, FSW, 0.30, IOUT)
+    di = cv.ripple_current_a(VIN, VOUT, l_h, FSW)
+    return l_h, cv.capacitance_for_ripple(di, FSW, 0.010), di
+
+
+def test_ideal_duty_is_the_voltage_ratio():
+    assert cv.duty(12.0, 5.0) == pytest.approx(5.0 / 12.0)
+    assert cv.duty(24.0, 3.3) == pytest.approx(3.3 / 24.0)
+
+
+def test_duty_solves_the_volt_second_balance():
+    d = cv.duty(VIN, VOUT, vf_v=VF, rds_on_ohm=RDS, i_out_a=IOUT, dcr_ohm=DCR)
+    assert sim.steady_vout(VIN, d, IOUT, RDS, DCR, VF) == pytest.approx(VOUT, abs=1e-12)
+
+
+def test_the_shortcut_asks_for_more_duty_than_the_balance():
+    exact = cv.duty(VIN, VOUT, vf_v=VF, rds_on_ohm=RDS, i_out_a=IOUT, dcr_ohm=DCR)
+    approx = cv.duty_approx(VIN, VOUT, vf_v=VF, rds_on_ohm=RDS, i_out_a=IOUT, dcr_ohm=DCR)
+    assert approx > exact
+    vout = sim.steady_vout(VIN, approx, IOUT, RDS, DCR, VF)
+    assert vout > VOUT * 1.02, "the shortcut should visibly overshoot the target"
+
+
+def test_duty_rejects_an_output_above_the_input():
+    with pytest.raises(ValueError):
+        cv.duty(5.0, 12.0)
+
+
+def test_ripple_falls_with_inductance_and_frequency():
+    base = cv.ripple_current_a(VIN, VOUT, 12e-6, FSW)
+    assert cv.ripple_current_a(VIN, VOUT, 24e-6, FSW) == pytest.approx(base / 2)
+    assert cv.ripple_current_a(VIN, VOUT, 12e-6, 2 * FSW) == pytest.approx(base / 2)
+
+
+def test_inductance_for_ripple_is_the_inverse():
+    l_h = cv.inductance_for_ripple(VIN, VOUT, FSW, 0.30, IOUT)
+    assert cv.ripple_current_a(VIN, VOUT, l_h, FSW) == pytest.approx(0.30 * IOUT)
+
+
+def test_capacitance_for_ripple_is_the_inverse():
+    c_f = cv.capacitance_for_ripple(0.6, FSW, 0.010)
+    assert cv.ripple_voltage_v(0.6, c_f, FSW) == pytest.approx(0.010)
+
+
+def test_boundary_is_half_the_ripple():
+    assert cv.boundary_current_a(0.6) == pytest.approx(0.3)
+
+
+def test_switching_loss_is_linear_in_frequency():
+    a = cv.switching_loss_w(VIN, IOUT, 200e3, 12e-9, 8e-9, 9e-9, 5.0)
+    b = cv.switching_loss_w(VIN, IOUT, 400e3, 12e-9, 8e-9, 9e-9, 5.0)
+    assert b == pytest.approx(2 * a)
+
+
+def test_conduction_loss_rises_with_ripple():
+    flat = cv.conduction_loss_w(IOUT, 0.44, RDS, DCR, 0.0)
+    rippled = cv.conduction_loss_w(IOUT, 0.44, RDS, DCR, 0.6)
+    assert rippled > flat
+    assert rippled - flat == pytest.approx(0.44 * (0.6 ** 2 / 12) * RDS + (0.6 ** 2 / 12) * DCR)
+
+
+def test_simulation_reproduces_the_output_voltage():
+    l_h, c_f, _ = design()
+    d = cv.duty(VIN, VOUT, vf_v=VF, rds_on_ohm=RDS, i_out_a=IOUT, dcr_ohm=DCR)
+    r = sim.run(VIN, d, l_h, c_f, FSW, IOUT, RDS, DCR, VF, steps_per_period=1000)
+    assert r["vout_mean_v"] == pytest.approx(VOUT, rel=0.005)
+    assert not r["dcm"]
+
+
+def test_simulation_reproduces_the_inductor_ripple():
+    l_h, c_f, _ = design()
+    d = cv.duty(VIN, VOUT, vf_v=VF, rds_on_ohm=RDS, i_out_a=IOUT, dcr_ohm=DCR)
+    r = sim.run(VIN, d, l_h, c_f, FSW, IOUT, RDS, DCR, VF, steps_per_period=1000)
+    # the ripple from the balance, not from the ideal duty: (Vin - Vout - I R) D / (L f)
+    v = sim.steady_vout(VIN, d, IOUT, RDS, DCR, VF)
+    di = (VIN - v - IOUT * (RDS + DCR)) * d / (l_h * FSW)
+    assert r["il_ripple_a"] == pytest.approx(di, rel=0.02)
+
+
+def test_the_step_size_holds_the_output_voltage():
+    l_h, c_f, _ = design()
+    d = cv.duty(VIN, VOUT, vf_v=VF, rds_on_ohm=RDS, i_out_a=IOUT, dcr_ohm=DCR)
+    got = [sim.run(VIN, d, l_h, c_f, FSW, IOUT, RDS, DCR, VF, steps_per_period=n)["vout_mean_v"]
+           for n in (500, 1000, 2000)]
+    assert max(got) - min(got) < 0.005 * VOUT
+
+
+def test_the_simulation_finds_the_conduction_boundary():
+    l_h, c_f, di = design()
+    boundary = cv.boundary_current_a(di)
+    d = cv.duty(VIN, VOUT, vf_v=VF, rds_on_ohm=RDS, i_out_a=IOUT, dcr_ohm=DCR)
+    below = sim.run(VIN, d, l_h, c_f, FSW, 0.4 * boundary, RDS, DCR, VF, steps_per_period=800)
+    above = sim.run(VIN, d, l_h, c_f, FSW, 2.0 * boundary, RDS, DCR, VF, steps_per_period=800)
+    assert below["dcm"] is True
+    assert above["dcm"] is False
+
+
+def test_light_load_lifts_the_output_in_an_open_loop():
+    l_h, c_f, _ = design()
+    d = cv.duty(VIN, VOUT, vf_v=VF, rds_on_ohm=RDS, i_out_a=IOUT, dcr_ohm=DCR)
+    light = sim.run(VIN, d, l_h, c_f, FSW, 0.1, RDS, DCR, VF, steps_per_period=800)
+    assert light["dcm"] is True
+    assert light["vout_mean_v"] > VOUT * 1.3
+
+
+def test_efficiency_stays_under_one():
+    l_h, c_f, _ = design()
+    for load in (0.2, 1.0, 2.0, 3.0):
+        d = cv.duty(VIN, VOUT, vf_v=VF, rds_on_ohm=RDS, i_out_a=load, dcr_ohm=DCR)
+        r = sim.run(VIN, d, l_h, c_f, FSW, load, RDS, DCR, VF, steps_per_period=800)
+        p_out = r["vout_mean_v"] * load
+        p_in = VIN * r["i_in_mean_a"]
+        assert 0.5 < p_out / p_in < 1.0
+
+
+def test_efficiency_falls_as_the_load_rises():
+    l_h, c_f, _ = design()
+    got = []
+    for load in (1.0, 2.0, 3.0):
+        d = cv.duty(VIN, VOUT, vf_v=VF, rds_on_ohm=RDS, i_out_a=load, dcr_ohm=DCR)
+        r = sim.run(VIN, d, l_h, c_f, FSW, load, RDS, DCR, VF, steps_per_period=1000)
+        got.append((r["vout_mean_v"] * load) / (VIN * r["i_in_mean_a"]))
+    assert got[0] > got[2], "the diode's drop should cost more at three amps than at one"

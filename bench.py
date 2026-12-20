@@ -1,0 +1,300 @@
+"""Recompute every number this repository states.
+
+`python3 bench.py` designs a converter, runs it in the time domain, compares the two, writes the
+tables into README.md between their markers, and writes `docs/index.html`. Nothing is cached: the
+simulation runs from the design each time, so a number that the code can no longer produce fails
+`git status` rather than sitting in the README.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import pathlib
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+from bucklab import converter as cv, simulate as sim
+
+ROOT = pathlib.Path(__file__).resolve().parent
+README = ROOT / "README.md"
+DOCS = ROOT / "docs"
+RESULTS = ROOT / "results"
+FIG = ROOT / "figures"
+
+#: the converter every table is about: 12 V to 5 V, 2 A, 400 kHz
+VIN, VOUT, IOUT, FSW = 12.0, 5.0, 2.0, 400e3
+RDS_ON, DCR, VF = 0.020, 0.015, 0.40
+T_RISE, T_FALL, Q_G, V_GATE = 12e-9, 8e-9, 9e-9, 5.0
+
+
+def design(fsw_hz=FSW, ripple_frac=0.30, vout_ripple_v=0.010):
+    """The inductor and capacitor for a target current ripple and output ripple."""
+    l_h = cv.inductance_for_ripple(VIN, VOUT, fsw_hz, ripple_frac, IOUT)
+    di = cv.ripple_current_a(VIN, VOUT, l_h, fsw_hz)
+    c_f = cv.capacitance_for_ripple(di, fsw_hz, vout_ripple_v)
+    return {"fsw_hz": fsw_hz, "l_h": l_h, "c_f": c_f, "ripple_a": di}
+
+
+def design_table(frequencies=cv.FREQUENCIES):
+    rows = []
+    for f in frequencies:
+        d = design(f)
+        rows.append({"fsw_hz": f, "l_uh": d["l_h"] * 1e6, "c_uf": d["c_f"] * 1e6,
+                     "ripple_a": d["ripple_a"],
+                     "switching_w": cv.switching_loss_w(VIN, IOUT, f, T_RISE, T_FALL, Q_G, V_GATE)})
+    return rows
+
+
+def closed_vs_sim(steps_per_period=1000):
+    """The closed forms beside the circuit, at the design point, with the drops included."""
+    d = design()
+    duty = cv.duty(VIN, VOUT, vf_v=VF, rds_on_ohm=RDS_ON, i_out_a=IOUT, dcr_ohm=DCR)
+    r = sim.run(VIN, duty, d["l_h"], d["c_f"], FSW, IOUT, rds_on_ohm=RDS_ON, dcr_ohm=DCR,
+                vf_v=VF, steps_per_period=steps_per_period)
+    v_bal = (duty * (VIN - IOUT * RDS_ON) - IOUT * DCR - (1.0 - duty) * VF)
+    di_bal = (VIN - v_bal - IOUT * (RDS_ON + DCR)) * duty / (d["l_h"] * FSW)
+    approx = cv.duty_approx(VIN, VOUT, vf_v=VF, rds_on_ohm=RDS_ON, i_out_a=IOUT, dcr_ohm=DCR)
+    return {
+        "duty": duty, "duty_approx": approx,
+        "vout_sim": r["vout_mean_v"], "vout_closed": v_bal,
+        "vout_approx": approx * (VIN - IOUT * RDS_ON) - IOUT * DCR - (1.0 - approx) * VF,
+        "di_sim": r["il_ripple_a"], "di_closed": di_bal,
+        "di_ideal": cv.ripple_current_a(VIN, VOUT, d["l_h"], FSW),
+        "dv_sim": r["vout_ripple_v"], "dv_closed": cv.ripple_voltage_v(di_bal, d["c_f"], FSW),
+        "dcm": r["dcm"], "steps_per_period": steps_per_period,
+    }
+
+
+def efficiency_sweep(loads=(0.1, 0.2, 0.5, 1.0, 2.0, 3.0), steps_per_period=1000):
+    """Efficiency against load, with the conduction and switching losses that cause it."""
+    d = design()
+    rows = []
+    for load in loads:
+        duty = cv.duty(VIN, VOUT, vf_v=VF, rds_on_ohm=RDS_ON, i_out_a=load, dcr_ohm=DCR)
+        r = sim.run(VIN, duty, d["l_h"], d["c_f"], FSW, load, rds_on_ohm=RDS_ON, dcr_ohm=DCR,
+                    vf_v=VF, steps_per_period=steps_per_period)
+        p_out = r["vout_mean_v"] * load
+        p_in = VIN * r["i_in_mean_a"]
+        rows.append({"load_a": load, "vout_v": r["vout_mean_v"], "dcm": r["dcm"],
+                     "efficiency_pct": 100.0 * p_out / p_in if p_in > 0 else 0.0,
+                     "boundary_a": cv.boundary_current_a(d["ripple_a"])})
+    return rows
+
+
+def step_table():
+    """The same run at three step sizes."""
+    d = design()
+    duty = cv.duty(VIN, VOUT, vf_v=VF, rds_on_ohm=RDS_ON, i_out_a=IOUT, dcr_ohm=DCR)
+    rows = []
+    for n in (500, 1000, 2000):
+        r = sim.run(VIN, duty, d["l_h"], d["c_f"], FSW, IOUT, rds_on_ohm=RDS_ON, dcr_ohm=DCR,
+                    vf_v=VF, steps_per_period=n)
+        rows.append({"steps": n, "vout_v": r["vout_mean_v"], "di_a": r["il_ripple_a"],
+                     "dv_v": r["vout_ripple_v"]})
+    return rows
+
+
+def md_design(rows):
+    out = ["| switching frequency | inductor | capacitor | current ripple | switching loss |",
+           "| ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.0f kHz | %.1f uH | %.1f uF | %.2f A | %.2f W |" % (
+            r["fsw_hz"] / 1e3, r["l_uh"], r["c_uf"], r["ripple_a"], r["switching_w"]))
+    return "\n".join(out)
+
+
+def md_closed_vs_sim(rep):
+    out = ["| quantity | closed form | simulation | difference |",
+           "| --- | ---: | ---: | ---: |",
+           "| output voltage | %.4f V | %.4f V | %+.2f%% |" % (
+               rep["vout_closed"], rep["vout_sim"],
+               100 * (rep["vout_sim"] / rep["vout_closed"] - 1)),
+           "| inductor ripple | %.4f A | %.4f A | %+.2f%% |" % (
+               rep["di_closed"], rep["di_sim"], 100 * (rep["di_sim"] / rep["di_closed"] - 1)),
+           "| output ripple | %.5f V | %.5f V | %+.2f%% |" % (
+               rep["dv_closed"], rep["dv_sim"], 100 * (rep["dv_sim"] / rep["dv_closed"] - 1))]
+    return "\n".join(out)
+
+
+def md_approx(rep):
+    out = ["| duty source | duty | output voltage it gives |", "| --- | ---: | ---: |",
+           "| volt-second balance | %.4f | %.4f V |" % (rep["duty"], rep["vout_closed"]),
+           "| drops added to the target | %.4f | %.4f V |" % (rep["duty_approx"], rep["vout_approx"])]
+    return "\n".join(out)
+
+
+def md_efficiency(rows):
+    out = ["| load | output voltage | conduction | efficiency |", "| ---: | ---: | :--- | ---: |"]
+    for r in rows:
+        out.append("| %.1f A | %.3f V | %s | %.1f%% |" % (
+            r["load_a"], r["vout_v"], "discontinuous" if r["dcm"] else "continuous",
+            r["efficiency_pct"]))
+    return "\n".join(out)
+
+
+def md_steps(rows):
+    out = ["| steps per period | output voltage | inductor ripple | output ripple |",
+           "| ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %d | %.4f V | %.4f A | %.5f V |" % (r["steps"], r["vout_v"], r["di_a"],
+                                                          r["dv_v"]))
+    return "\n".join(out)
+
+
+def figure_waveform():
+    """One switching period at the design point, and the ripple against load."""
+    d = design()
+    duty = cv.duty(VIN, VOUT, vf_v=VF, rds_on_ohm=RDS_ON, i_out_a=IOUT, dcr_ohm=DCR)
+    tr = sim.run(VIN, duty, d["l_h"], d["c_f"], FSW, IOUT, rds_on_ohm=RDS_ON, dcr_ohm=DCR,
+                 vf_v=VF, measure_periods=1, steps_per_period=2000, trace=True)
+    fig, ax = plt.subplots(1, 2, figsize=(11, 3.6), dpi=140)
+    us = [x * 1e6 for x in tr["t"]]
+    ax[0].plot(us, tr["il"], color="#1b6ca8", label="inductor current")
+    ax[0].set_xlabel("time into the switching period (us)")
+    ax[0].set_ylabel("inductor current (A)", color="#1b6ca8")
+    ax[0].tick_params(axis="y", labelcolor="#1b6ca8")
+    ax[0].set_title("12 V to 5 V, 2 A, 400 kHz: the inductor current")
+    ax[0].axvline(duty / FSW * 1e6, color="#999", ls=":", lw=1)
+    ax[0].text(duty / FSW * 1e6, ax[0].get_ylim()[0], " switch off", color="#666", fontsize=8,
+               va="bottom")
+    ax2 = ax[0].twinx()
+    ax2.plot(us, [v * 1e3 for v in tr["vout"]], color="#c0392b", lw=1.2)
+    ax2.set_ylabel("output voltage (mV)", color="#c0392b")
+    ax2.tick_params(axis="y", labelcolor="#c0392b")
+    loads = [0.1 * k for k in range(1, 26)]
+    eff = efficiency_sweep(loads=loads, steps_per_period=400)
+    ax[1].plot([r["load_a"] for r in eff], [r["efficiency_pct"] for r in eff], color="#1b6ca8")
+    ax[1].axvline(cv.boundary_current_a(d["ripple_a"]), color="#999", ls=":", lw=1)
+    ax[1].text(cv.boundary_current_a(d["ripple_a"]), ax[1].get_ylim()[0],
+               " boundary %.2f A" % cv.boundary_current_a(d["ripple_a"]), fontsize=8, va="bottom")
+    ax[1].set_xlabel("load current (A)")
+    ax[1].set_ylabel("efficiency (%)")
+    ax[1].set_title("Efficiency against load, with the conduction boundary")
+    fig.tight_layout()
+    fig.savefig(FIG / "buck.png")
+    plt.close(fig)
+
+
+def write_page(data):
+    """A self-contained page: the tables and the figure, no scripts, no network."""
+    png = base64.b64encode((FIG / "buck.png").read_bytes()).decode()
+    cs = data["closed_vs_sim"]
+    html = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bucklab - a buck converter, designed and simulated</title>
+<style>
+body{margin:0;background:#f7f6f3;color:#1c1c1c;font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+main{max-width:820px;margin:0 auto;padding:48px 22px 80px}
+h1{font-size:30px;margin:0 0 6px}h2{font-size:19px;margin:36px 0 10px}
+p.lede{color:#555;margin:0 0 8px}
+table{border-collapse:collapse;width:100%;margin:12px 0;font-size:14px;background:#fff}
+th,td{padding:7px 10px;border-bottom:1px solid #e6e3dc;text-align:right}
+th:first-child,td:first-child{text-align:left}
+th{background:#efeee9;font-weight:600}
+tr:last-child td{border-bottom:none}
+img{width:100%;height:auto;border:1px solid #e6e3dc;background:#fff;margin-top:10px}
+code{background:#efeee9;padding:1px 5px;border-radius:3px;font-size:14px}
+.note{color:#555;font-size:14px}
+</style></head><body><main>
+<h1>bucklab</h1>
+<p class="lede">A buck converter designed from its ripple specs and checked against a time-domain
+simulation of the circuit it describes. 12 V to 5 V, 2 A, 400 kHz.</p>
+
+<h2>The design</h2>
+__DESIGN__
+
+<h2>The duty, exactly and approximately</h2>
+__APPROX__
+
+<h2>Closed form against the circuit</h2>
+__CLOSED__
+
+<h2>Efficiency and the conduction boundary</h2>
+__EFF__
+
+<h2>The step size is not a free parameter</h2>
+__STEPS__
+
+<h2>The waveforms</h2>
+<img alt="inductor current over one switching period, and efficiency against load" src="data:image/png;base64,__PNG__">
+
+<p class="note">Every number on this page is produced by <code>python3 bench.py</code> from the code in
+this repository. Design point: L %.2f uH, C %.2f uF, duty %.4f (%.4f by the shortcut), output
+voltage %.4f V simulated against %.4f V from the volt-second balance.</p>
+</main></body></html>
+"""
+    html = (html.replace("__DESIGN__", md_to_html(data["design_table"] and md_design(data["design_table"])))
+                .replace("__APPROX__", md_to_html(md_approx(cs)))
+                .replace("__CLOSED__", md_to_html(md_closed_vs_sim(cs)))
+                .replace("__EFF__", md_to_html(md_efficiency(data["efficiency"])))
+                .replace("__STEPS__", md_to_html(md_steps(data["steps"])))
+                .replace("__PNG__", png)
+                .replace("%.2f uH", "%.2f uH" % (data["design"]["l_h"] * 1e6))
+                .replace("%.2f uF", "%.2f uF" % (data["design"]["c_f"] * 1e6))
+                .replace("%.4f (", "%.4f (" % cs["duty"])
+                .replace("%.4f by", "%.4f by" % cs["duty_approx"])
+                .replace("%.4f V simulated", "%.4f V simulated" % cs["vout_sim"])
+                .replace("%.4f V from", "%.4f V from" % cs["vout_closed"]))
+    (DOCS / "index.html").write_text(html)
+
+
+def md_to_html(md):
+    """The tables in this README are simple enough that a dozen lines are a full parser."""
+    out, rows = [], [line for line in md.strip().splitlines() if line.strip()]
+    head = rows[0]
+    body = rows[2:]
+    out.append("<table><thead><tr>")
+    for cell in head.strip("|").split("|"):
+        out.append("<th>%s</th>" % cell.strip())
+    out.append("</tr></thead><tbody>")
+    for row in body:
+        out.append("<tr>")
+        for cell in row.strip("|").split("|"):
+            out.append("<td>%s</td>" % cell.strip())
+        out.append("</tr>")
+    out.append("</tbody></table>")
+    return "".join(out)
+
+
+def replace_block(path, name, text):
+    src = path.read_text()
+    start, end = "<!-- %s:start -->" % name, "<!-- %s:end -->" % name
+    if start not in src or end not in src:
+        raise SystemExit("README has no %s block" % name)
+    i = src.index(start) + len(start)
+    j = src.index(end)
+    path.write_text(src[:i] + "\n" + text.strip() + "\n" + src[j:])
+
+
+def main():
+    RESULTS.mkdir(exist_ok=True)
+    DOCS.mkdir(exist_ok=True)
+    FIG.mkdir(exist_ok=True)
+    d = design()
+    cs = closed_vs_sim()
+    eff = efficiency_sweep()
+    steps = step_table()
+    data = {"design": {k: v for k, v in d.items()}, "closed_vs_sim": cs,
+            "efficiency": eff, "steps": steps, "design_table": design_table()}
+    (RESULTS / "bench.json").write_text(json.dumps(data, indent=2))
+    replace_block(README, "design", md_design(data["design_table"]))
+    replace_block(README, "closed_vs_sim", md_closed_vs_sim(cs))
+    replace_block(README, "approx", md_approx(cs))
+    replace_block(README, "efficiency", md_efficiency(eff))
+    replace_block(README, "steps", md_steps(steps))
+    figure_waveform()
+    write_page(data)
+    print("design L %.2f uH, C %.2f uF" % (d["l_h"] * 1e6, d["c_f"] * 1e6))
+    print("sim vout %.4f V, dI %.4f A, dV %.5f V, dcm %s"
+          % (cs["vout_sim"], cs["di_sim"], cs["dv_sim"], cs["dcm"]))
+    for r in eff:
+        print("  %.1f A: %.3f V, %.1f%%%s" % (r["load_a"], r["vout_v"], r["efficiency_pct"],
+                                              " (dcm)" if r["dcm"] else ""))
+
+
+if __name__ == "__main__":
+    main()
