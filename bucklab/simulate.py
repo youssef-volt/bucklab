@@ -27,7 +27,8 @@ def steady_vout(vin_v, duty_v, i_out_a=0.0, rds_on_ohm=0.0, dcr_ohm=0.0, vf_v=0.
 def run(vin_v: float, duty_v: float, inductance_h: float, capacitance_f: float, fsw_hz: float,
         i_out_a: float, rds_on_ohm: float = 0.0, dcr_ohm: float = 0.0, vf_v: float = 0.0,
         settle_periods: int = 2000, settle_steps: int = 400, measure_periods: int = 20,
-        steps_per_period: int = 1000, trace: bool = False, rds_ls_ohm: float | None = None):
+        steps_per_period: int = 1000, trace: bool = False, rds_ls_ohm: float | None = None,
+        l_sat_a: float | None = None):
     """Integrate the converter and report what the last periods did.
 
     The run settles at a coarse step - the tank's ring is slow and its amplitude is what matters -
@@ -37,6 +38,12 @@ def run(vin_v: float, duty_v: float, inductance_h: float, capacitance_f: float, 
     the peak-to-peak ripple of the inductor current and of the output voltage over the final period,
     and whether the current reached zero in it - the difference between continuous and
     discontinuous conduction.
+
+    ``l_sat_a`` makes the inductor saturate: its inductance falls as ``L0 / (1 + (i / l_sat)^2)``, so at
+    the saturation current the core has half the inductance it is designed with. That is the smooth
+    form of a knee rather than a datasheet curve, and it is the one thing in the Limits' inductor
+    entry that changes a design decision rather than a number: the ripple is inversely proportional to
+    L, so a core that saturates at the design current grows the ripple that saturates it further.
 
     ``rds_ls_ohm`` swaps the diode for a synchronous rectifier: the off-time drop becomes a
     resistance rather than a fixed forward voltage, and the low-side switch conducts in both
@@ -60,13 +67,19 @@ def run(vin_v: float, duty_v: float, inductance_h: float, capacitance_f: float, 
     il = i_out_a
     vc = steady_vout(vin_v, duty_v, i_out_a, rds_on_ohm, dcr_ohm, v_off)
 
+    def inductance(il):
+        if l_sat_a is None:
+            return inductance_h
+        return inductance_h / (1.0 + (il / l_sat_a) ** 2)
+
     def deriv(il, vc, on):
+        l_now = inductance(il)
         if on:
-            dil = (vin_v - vc - il * (rds_on_ohm + dcr_ohm)) / inductance_h
+            dil = (vin_v - vc - il * (rds_on_ohm + dcr_ohm)) / l_now
         elif sync:
-            dil = (-vc - il * (dcr_ohm + rds_ls_ohm)) / inductance_h
+            dil = (-vc - il * (dcr_ohm + rds_ls_ohm)) / l_now
         elif il > 0.0:
-            dil = (-vc - il * dcr_ohm - vf_v) / inductance_h
+            dil = (-vc - il * dcr_ohm - vf_v) / l_now
         else:
             dil = 0.0
         return dil, (il - i_out_a) / capacitance_f

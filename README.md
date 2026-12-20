@@ -164,6 +164,42 @@ nowhere else.
 
 
 
+## A saturating core does not show in the output voltage
+
+The Limits say the inductor is linear and that saturation is absent, which is the entry that makes the
+efficiency table optimistic above the design load. The model here is `L0 / (1 + (i / i_sat)^2)`, so the
+core has half its inductance at its saturation current, and the ripple is inversely proportional to L -
+so a peak that saturates the core grows the ripple that saturates it further:
+
+<!-- saturation:start -->
+| load | saturation current | output voltage | current ripple | peak current |
+| ---: | ---: | ---: | ---: | ---: |
+| 2 A | linear | 4.992 V | 0.629 A | 2.315 A |
+| 2 A | 5.0 A | 4.992 V | 0.734 A | 2.376 A |
+| 2 A | 3.5 A | 4.991 V | 0.846 A | 2.443 A |
+| 2 A | 3.0 A | 4.990 V | 0.928 A | 2.493 A |
+| 3 A | linear | 5.000 V | 0.628 A | 3.312 A |
+| 3 A | 5.0 A | 5.002 V | 0.853 A | 3.424 A |
+| 3 A | 3.5 A | 5.003 V | 1.086 A | 3.549 A |
+| 3 A | 3.0 A | 5.003 V | 1.252 A | 3.645 A |
+| 4 A | linear | 5.007 V | 0.628 A | 4.312 A |
+| 4 A | 5.0 A | 5.010 V | 1.026 A | 4.511 A |
+| 4 A | 3.5 A | 5.010 V | 1.442 A | 4.745 A |
+| 4 A | 3.0 A | 5.009 V | 1.744 A | 4.932 A |
+<!-- saturation:end -->
+
+The output voltage is the column that does not move: 5.007 V at 4 A with a linear inductor, 5.009 V
+with a core that saturates at 3 A, because the volt-second balance is a mean and saturation is not a
+drop. The ripple and the peak are what move. At 4 A the ripple goes from 0.628 A to 1.744 A, a factor
+of 2.8, and the peak from 4.312 A to 4.932 A - and that peak is the number the switch is chosen on, so
+a design sized on the linear model's 4.31 A picks a device that sees 4.93 A in the machine. The
+feedback loop would hide the output voltage but not the peak, and this bench has no loop, which is why
+the output column is clean here rather than in a real converter.
+
+The saturation current that matters is the design's own peak: at 3 A load the linear peak is 3.312 A,
+and a core that saturates at 3.5 A already costs 73% more ripple. A core rated above the peak the
+design produces is the whole rule, and the table is what happens below it.
+
 ## The figure
 
 ![the inductor current over one switching period, and efficiency against load](figures/buck.png)
@@ -191,8 +227,11 @@ known direction, and each is a candidate for the next improvement.
   while the high-side switch is on, so charge pushed back through the switch at the start of a period
   is not credited. The reverse current is small at these loads; at no load it is what holds the output
   up, and the model reproduces that.
-- The inductor is linear and lossless apart from its series resistance. Saturation, core loss and the
-  capacitance's ESR are all absent, so the efficiency table is optimistic above the design load.
+- The inductor is linear and lossless apart from its series resistance. Saturation is priced in the
+  section above (`l_sat_a`, the smooth `L0 / (1 + (i / i_sat)^2)` knee): the output voltage does not
+  move, because the volt-second balance is a mean, while at 4 A a core that saturates at 3 A takes the
+  ripple from 0.628 A to 1.744 A and the peak from 4.31 A to 4.93 A. Core loss and the capacitance's
+  ESR are still absent, so the efficiency table is still optimistic above the design load.
 - The feedback loop is not modelled. The duty is fixed open loop, so the output voltage sags with
   load exactly as the drops say it should, and there is no compensation to hide it.
 - Efficiency is computed from the input current the switch actually draws, not from an input filter,

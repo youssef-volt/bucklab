@@ -153,6 +153,42 @@ def rectifier_resolution(load=1.0, periods=(20, 50, 100), steps_per_period=1000)
     return rows
 
 
+#: saturation currents the inductor is priced at, A; None is the linear inductor every other table uses
+SAT_CURRENTS = (None, 5.0, 3.5, 3.0)
+
+
+def saturation_table(loads=(2.0, 3.0, 4.0), sats=SAT_CURRENTS, steps_per_period=800):
+    """What a saturating core costs, at loads the design is meant to carry.
+
+    The Limits say the inductor is linear and that saturation is absent, which makes the efficiency
+    table optimistic above the design load. The smooth model here is ``L0 / (1 + (i / i_sat)^2)``, so
+    the core has half its inductance at its saturation current; the ripple is inversely proportional
+    to L, so the peak that saturates the core grows the ripple that saturates it further. What comes
+    out is that the output voltage does not move at all - the volt-second balance is a mean - and the
+    peak current does.
+    """
+    d = design()
+    rows = []
+    for load in loads:
+        duty = cv.duty(VIN, VOUT, vf_v=VF, rds_on_ohm=RDS_ON, i_out_a=load, dcr_ohm=DCR)
+        for sat in sats:
+            r = sim.run(VIN, duty, d["l_h"], d["c_f"], FSW, load, rds_on_ohm=RDS_ON, dcr_ohm=DCR,
+                        vf_v=VF, steps_per_period=steps_per_period, l_sat_a=sat)
+            rows.append({"load_a": load, "l_sat_a": sat, "vout_v": r["vout_mean_v"],
+                         "di_a": r["il_ripple_a"], "peak_a": r["il_min_a"] + r["il_ripple_a"]})
+    return rows
+
+
+def md_saturation(rows):
+    out = ["| load | saturation current | output voltage | current ripple | peak current |",
+           "| ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.0f A | %s | %.3f V | %.3f A | %.3f A |" % (
+            r["load_a"], "linear" if r["l_sat_a"] is None else "%.1f A" % r["l_sat_a"],
+            r["vout_v"], r["di_a"], r["peak_a"]))
+    return "\n".join(out)
+
+
 def step_table():
     """The same run at three step sizes."""
     d = design()
@@ -368,10 +404,11 @@ def main():
     eff = efficiency_sweep()
     steps = step_table()
     rect = rectifier_table()
+    sat = saturation_table()
     rect_res = rectifier_resolution()
     data = {"design": {k: v for k, v in d.items()}, "closed_vs_sim": cs,
             "efficiency": eff, "steps": steps, "design_table": design_table(),
-            "rectifier": rect, "rectifier_resolution": rect_res}
+            "rectifier": rect, "rectifier_resolution": rect_res, "saturation": sat}
     (RESULTS / "bench.json").write_text(json.dumps(data, indent=2))
     replace_block(README, "design", md_design(data["design_table"]))
     replace_block(README, "closed_vs_sim", md_closed_vs_sim(cs))
@@ -379,6 +416,7 @@ def main():
     replace_block(README, "efficiency", md_efficiency(eff))
     replace_block(README, "steps", md_steps(steps))
     replace_block(README, "rectifier", md_rectifier(rect))
+    replace_block(README, "saturation", md_saturation(sat))
     replace_block(README, "rectifier_res", md_rectifier_resolution(rect_res))
     figure_waveform()
     write_page(data)

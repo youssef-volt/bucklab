@@ -46,6 +46,10 @@ def test_rectifier_resolution_table_matches():
         bench.rectifier_resolution()).strip()
 
 
+def test_saturation_table_matches():
+    assert block("saturation") == bench.md_saturation(bench.saturation_table()).strip()
+
+
 def test_step_table_matches():
     assert block("steps") == bench.md_steps(bench.step_table()).strip()
 

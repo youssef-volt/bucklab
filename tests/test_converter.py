@@ -204,3 +204,41 @@ def test_the_synchronous_rectifier_holds_the_output_at_light_load():
     assert diode["vout_mean_v"] > 1.5 * VOUT
     assert abs(sync["vout_mean_v"] - VOUT) < 0.1
     assert sync["il_min_a"] < 0.0
+
+
+# --- a saturating core: the output does not move, the peak does
+
+def test_a_saturating_core_leaves_the_output_alone_and_grows_the_ripple():
+    from bucklab import simulate as sim
+    l_h, c_f, _ = design()
+    rows = []
+    for sat in (None, 3.0):
+        duty = cv.duty(VIN, VOUT, vf_v=VF, rds_on_ohm=RDS, i_out_a=4.0, dcr_ohm=DCR)
+        rows.append(sim.run(VIN, duty, l_h, c_f, FSW, 4.0, rds_on_ohm=RDS, dcr_ohm=DCR, vf_v=VF,
+                            steps_per_period=800, l_sat_a=sat))
+    linear, sat = rows
+    assert abs(sat["vout_mean_v"] - linear["vout_mean_v"]) < 0.01
+    assert sat["il_ripple_a"] > 2.5 * linear["il_ripple_a"], (linear["il_ripple_a"],
+                                                             sat["il_ripple_a"])
+
+
+def test_the_saturation_knee_is_where_it_is_told_to_be():
+    # the control: the inductance the model uses is the one the formula names, at the saturation current
+    from bucklab import simulate as sim
+    l_h, c_f, _ = design()
+    duty = cv.duty(VIN, VOUT, vf_v=VF, rds_on_ohm=RDS, i_out_a=3.0, dcr_ohm=DCR)
+    half = sim.run(VIN, duty, l_h, c_f, FSW, 3.0, rds_on_ohm=RDS, dcr_ohm=DCR, vf_v=VF,
+                   steps_per_period=800, l_sat_a=3.0)
+    linear = sim.run(VIN, duty, l_h, c_f, FSW, 3.0, rds_on_ohm=RDS, dcr_ohm=DCR, vf_v=VF,
+                     steps_per_period=800)
+    # the ripple is inversely proportional to L, so at the knee it must be between one and two times
+    # the linear one: L at 3 A is half L0, but the ripple is the mean of L over the swing
+    ratio = half["il_ripple_a"] / linear["il_ripple_a"]
+    assert 1.5 < ratio < 2.5, ratio
+
+
+def test_the_ripple_grows_monotonically_as_the_core_gets_smaller():
+    import bench as B
+    rows = [r for r in B.saturation_table(loads=(4.0,)) if r["l_sat_a"] is not None]
+    di = [r["di_a"] for r in rows]
+    assert di == sorted(di), di
