@@ -162,7 +162,7 @@ def figure_waveform():
                va="bottom")
     ax2 = ax[0].twinx()
     ax2.plot(us, [v * 1e3 for v in tr["vout"]], color="#c0392b", lw=1.2)
-    ax2.set_ylabel("output voltage (mV)", color="#c0392b")
+    ax2.set_ylabel("output voltage (mV), ring included", color="#c0392b")
     ax2.tick_params(axis="y", labelcolor="#c0392b")
     loads = [0.1 * k for k in range(1, 26)]
     eff = efficiency_sweep(loads=loads, steps_per_period=400)
