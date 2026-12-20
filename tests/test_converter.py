@@ -135,3 +135,72 @@ def test_efficiency_falls_as_the_load_rises():
         r = sim.run(VIN, d, l_h, c_f, FSW, load, RDS, DCR, VF, steps_per_period=1000)
         got.append((r["vout_mean_v"] * load) / (VIN * r["i_in_mean_a"]))
     assert got[0] > got[2], "the diode's drop should cost more at three amps than at one"
+
+
+# --- the synchronous rectifier: the Limits' "8% of the output" claim, run as a circuit
+
+RDS_LS = 0.010
+
+
+def _run(load, sync, steps=1000, measure_periods=20):
+    l_h, c_f, di = design()
+    if sync:
+        duty = cv.duty(VIN, VOUT, vf_v=load * RDS_LS, rds_on_ohm=RDS, i_out_a=load, dcr_ohm=DCR)
+        r = sim.run(VIN, duty, l_h, c_f, FSW, load, rds_on_ohm=RDS, dcr_ohm=DCR, vf_v=0.0,
+                    steps_per_period=steps, measure_periods=measure_periods, rds_ls_ohm=RDS_LS)
+    else:
+        duty = cv.duty(VIN, VOUT, vf_v=VF, rds_on_ohm=RDS, i_out_a=load, dcr_ohm=DCR)
+        r = sim.run(VIN, duty, l_h, c_f, FSW, load, rds_on_ohm=RDS, dcr_ohm=DCR, vf_v=VF,
+                    steps_per_period=steps, measure_periods=measure_periods)
+    return r, duty, di
+
+
+def test_the_saving_is_four_to_five_percent_of_the_output():
+    # the Limits said the diode was 8% of the output; it conducts for (1 - D) of the period, so the
+    # saving is nearer four. Both ends of this check move with the model: change Vf and it moves.
+    for load in (1.0, 2.0, 3.0):
+        _, duty_d, di = _run(load, sync=False)
+        _, duty_s, _ = _run(load, sync=True)
+        saving = (cv.diode_loss_w(load, duty_d, VF, RDS, DCR, di)
+                  - cv.rectifier_loss_w(load, duty_s, RDS, RDS_LS, DCR, di))
+        p_out = VOUT * load
+        assert 0.03 < saving / p_out < 0.05, (load, saving / p_out)
+
+
+def test_with_no_drop_at_all_the_two_models_agree():
+    # the control: if the rectifier's drop is zero in both, the off-time branch cannot matter
+    l_h, c_f, _ = design()
+    duty = cv.duty(VIN, VOUT, vf_v=0.0, rds_on_ohm=RDS, i_out_a=2.0, dcr_ohm=DCR)
+    a = sim.run(VIN, duty, l_h, c_f, FSW, 2.0, rds_on_ohm=RDS, dcr_ohm=DCR, vf_v=0.0,
+                steps_per_period=800, measure_periods=50)
+    b = sim.run(VIN, duty, l_h, c_f, FSW, 2.0, rds_on_ohm=RDS, dcr_ohm=DCR, vf_v=0.0,
+                steps_per_period=800, measure_periods=50, rds_ls_ohm=0.0)
+    assert abs(a["vout_mean_v"] - b["vout_mean_v"]) < 1e-3
+    assert abs(a["i_in_mean_a"] - b["i_in_mean_a"]) < 1e-3
+
+
+def test_the_synchronous_efficiency_converges_on_the_closed_form():
+    # the twenty-period window prints 100.15% at one amp; a hundred periods settle on the closed form
+    l_h, c_f, di = design()
+    duty = cv.duty(VIN, VOUT, vf_v=1.0 * RDS_LS, rds_on_ohm=RDS, i_out_a=1.0, dcr_ohm=DCR)
+    loss = cv.rectifier_loss_w(1.0, duty, RDS, RDS_LS, DCR, di)
+    short = sim.run(VIN, duty, l_h, c_f, FSW, 1.0, rds_on_ohm=RDS, dcr_ohm=DCR, vf_v=0.0,
+                    steps_per_period=1000, measure_periods=20, rds_ls_ohm=RDS_LS)
+    long = sim.run(VIN, duty, l_h, c_f, FSW, 1.0, rds_on_ohm=RDS, dcr_ohm=DCR, vf_v=0.0,
+                   steps_per_period=1000, measure_periods=100, rds_ls_ohm=RDS_LS)
+    p_out = long["vout_mean_v"] * 1.0
+    eff_short = 100.0 * p_out / (VIN * short["i_in_mean_a"])
+    eff_long = 100.0 * long["vout_mean_v"] * 1.0 / (VIN * long["i_in_mean_a"])
+    closed = 100.0 * (1.0 - loss / p_out)
+    assert eff_short > 100.0, "the short window should overshoot; if it does not, this check is stale"
+    assert abs(eff_long - closed) < 0.2, (eff_long, closed)
+
+
+def test_the_synchronous_rectifier_holds_the_output_at_light_load():
+    # the diode converter cannot sink current, so at 50 mA it sits far above its target; a
+    # synchronous one conducts backwards, absorbs the charge, and holds the output
+    diode, _, _ = _run(0.05, sync=False, steps=800, measure_periods=50)
+    sync, _, _ = _run(0.05, sync=True, steps=800, measure_periods=50)
+    assert diode["vout_mean_v"] > 1.5 * VOUT
+    assert abs(sync["vout_mean_v"] - VOUT) < 0.1
+    assert sync["il_min_a"] < 0.0

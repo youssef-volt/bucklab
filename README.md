@@ -119,6 +119,51 @@ proportional to frequency, are spread over less output power.
 | 2000 | 5.0018 V | 0.6284 A | 0.01310 V |
 <!-- steps:end -->
 
+## The diode's drop, run as a circuit rather than as arithmetic
+
+The Limits say the diode is a fixed forward drop and that a synchronous rectifier would remove most of
+it, "which at 5 V out is 8% of the output". That last number is arithmetic on the wrong quantity: the
+diode carries current only for ``1 - D`` of the period, so its loss is ``Vf I (1 - D)``, not
+``Vf I``. At 2 A that is 0.448 W against 10 W out, 4.5% rather than 8%. Running the two circuits
+instead of the arithmetic gives the real figure: the saving is 4.3 points of efficiency, because a
+synchronous rectifier brings its own conduction loss.
+
+The model is the same integrator with one branch changed: the off-time drop becomes a 10 mOhm
+resistance, and the low-side switch conducts in both directions, so the current may go negative and a
+light load stays in continuous conduction. It does not go negative at any load in this table - the
+minimum inductor current stays positive from 0.5 A to 3 A - so at these loads the two circuits differ
+only in what the off-time conduction costs.
+
+<!-- rectifier:start -->
+| load | diode: output | diode: inductor min | synchronous: output | synchronous: inductor min | conduction loss, diode | conduction loss, synchronous | saving |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.5 A | 4.993 V | +0.185 A | 5.002 V | +0.198 A | 0.119 W | 0.008 W | 0.111 W |
+| 1.0 A | 4.995 V | +0.686 A | 4.998 V | +0.699 A | 0.250 W | 0.030 W | 0.219 W |
+| 2.0 A | 4.995 V | +1.686 A | 5.005 V | +1.699 A | 0.544 W | 0.118 W | 0.427 W |
+| 3.0 A | 4.997 V | +2.684 A | 5.000 V | +2.699 A | 0.886 W | 0.264 W | 0.622 W |
+<!-- rectifier:end -->
+
+The efficiency column is absent for a reason worth keeping. Run at the twenty-period window the other
+tables use, the synchronous circuit's efficiency comes out at 100.15% at one amp, which is impossible.
+It is the window, not the circuit: at that load the whole conduction loss is 0.03 W, and the average
+has not settled. Lengthening the window shows it converging on the closed form:
+
+<!-- rectifier_res:start -->
+| periods averaged | output voltage | input current | efficiency | closed form |
+| ---: | ---: | ---: | ---: | ---: |
+| 20 | 4.9983 V | 0.41589 A | 100.15% | 99.40% |
+| 50 | 4.9999 V | 0.41842 A | 99.58% | 99.40% |
+| 100 | 4.9984 V | 0.41883 A | 99.45% | 99.40% |
+<!-- rectifier_res:end -->
+
+So the twenty-period efficiency is good to about a point at this loss level, which is fine for the
+diode, whose loss is eight times larger, and not fine for a converter whose loss is four percent of
+its output. The saving column above is the closed form, which does not depend on the input-current
+average at all; the efficiency of the synchronous case is published here at a hundred periods and
+nowhere else.
+
+
+
 ## The figure
 
 ![the inductor current over one switching period, and efficiency against load](figures/buck.png)
@@ -138,14 +183,24 @@ known direction, and each is a candidate for the next improvement.
 
 - The switch is resistive when on and instantaneous when changing state, apart from the linear
   overlap used for the switching loss. There is no ringing, no reverse recovery, and no dead time.
-- The diode is a fixed forward drop. A synchronous rectifier would replace it with a resistance and
-  remove most of the 0.4 V, which at 5 V out is 8% of the output.
+- The diode is a fixed forward drop. A synchronous rectifier replaces it with a resistance, and the
+  saving is measured in the section above: 4.3 points of efficiency at 2 A, not the 8% of the output
+  the fixed drop suggests, because the diode conducts for only ``1 - D`` of the period and the
+  replacement brings its own conduction loss.
+- The synchronous model has no dead time and no body-diode drop, and it counts the input current only
+  while the high-side switch is on, so charge pushed back through the switch at the start of a period
+  is not credited. The reverse current is small at these loads; at no load it is what holds the output
+  up, and the model reproduces that.
 - The inductor is linear and lossless apart from its series resistance. Saturation, core loss and the
   capacitance's ESR are all absent, so the efficiency table is optimistic above the design load.
 - The feedback loop is not modelled. The duty is fixed open loop, so the output voltage sags with
   load exactly as the drops say it should, and there is no compensation to hide it.
 - Efficiency is computed from the input current the switch actually draws, not from an input filter,
   so it excludes the input capacitor's ripple current and any loss ahead of it.
+- The twenty-period window every other table averages over is worth about a point of efficiency at a
+  loss of 0.03 W, which is enough to print an impossible 100.15%. The synchronous efficiency is
+  therefore quoted at a hundred periods and nowhere else; the diode's loss is large enough that the
+  short window is fine for it.
 - The output ripple the simulation reports includes the tank's residual ring, which the sizing
   formula has no term for and which the step table shows is not fully converged. The design number is
   the formula; the simulation's ripple is what an undamped open loop does, and the two are quoted

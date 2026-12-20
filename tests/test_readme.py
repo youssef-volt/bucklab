@@ -37,6 +37,15 @@ def test_efficiency_table_matches():
     assert block("efficiency") == bench.md_efficiency(bench.efficiency_sweep()).strip()
 
 
+def test_rectifier_table_matches():
+    assert block("rectifier") == bench.md_rectifier(bench.rectifier_table()).strip()
+
+
+def test_rectifier_resolution_table_matches():
+    assert block("rectifier_res") == bench.md_rectifier_resolution(
+        bench.rectifier_resolution()).strip()
+
+
 def test_step_table_matches():
     assert block("steps") == bench.md_steps(bench.step_table()).strip()
 

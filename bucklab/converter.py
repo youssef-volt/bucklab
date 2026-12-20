@@ -115,3 +115,26 @@ def switching_loss_w(vin_v: float, i_out_a: float, fsw_hz: float, t_rise_s: floa
     overlap = 0.5 * vin_v * i_out_a * (t_rise_s + t_fall_s) * fsw_hz
     gate = q_g_c * v_gate_v * fsw_hz
     return overlap + gate
+
+
+def rectifier_loss_w(i_out_a: float, duty_v: float, rds_on_ohm: float, rds_ls_ohm: float,
+                     dcr_ohm: float, ripple_a: float) -> float:
+    """Conduction loss with a synchronous rectifier, W: the low side is a resistance, not a drop.
+
+    The high-side switch carries the current for ``D`` of the period and the low-side switch for
+    ``1 - D``, so both terms are ``I^2 R`` on the same mean-square current; the inductor's is there
+    all the time. There is no forward voltage to pay anywhere.
+    """
+    ms = i_out_a * i_out_a + ripple_a * ripple_a / 12.0
+    return duty_v * ms * rds_on_ohm + (1.0 - duty_v) * ms * rds_ls_ohm + ms * dcr_ohm
+
+
+def diode_loss_w(i_out_a: float, duty_v: float, vf_v: float, rds_on_ohm: float, dcr_ohm: float,
+                 ripple_a: float) -> float:
+    """The same with a diode: its drop is fixed, so its loss is ``Vf I (1 - D)`` on the mean current.
+
+    The mean, not the rms: a fixed voltage drop costs current, not current squared, which is why the
+    diode's loss does not fall with load the way a resistance's does.
+    """
+    return (conduction_loss_w(i_out_a, duty_v, rds_on_ohm, dcr_ohm, ripple_a)
+            + vf_v * i_out_a * (1.0 - duty_v))

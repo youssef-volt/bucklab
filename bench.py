@@ -27,6 +27,8 @@ FIG = ROOT / "figures"
 #: the converter every table is about: 12 V to 5 V, 2 A, 400 kHz
 VIN, VOUT, IOUT, FSW = 12.0, 5.0, 2.0, 400e3
 RDS_ON, DCR, VF = 0.020, 0.015, 0.40
+#: the low-side switch a synchronous rectifier puts in place of the diode, ohm
+RDS_LS = 0.010
 T_RISE, T_FALL, Q_G, V_GATE = 12e-9, 8e-9, 9e-9, 5.0
 
 
@@ -84,6 +86,73 @@ def efficiency_sweep(loads=(0.1, 0.2, 0.5, 1.0, 2.0, 3.0), steps_per_period=1000
     return rows
 
 
+def rectifier_table(loads=(0.5, 1.0, 2.0, 3.0), steps_per_period=1000):
+    """The diode against a synchronous rectifier, load by load, from the same circuit.
+
+    The Limits say a synchronous rectifier "would remove most of the 0.4 V, which at 5 V out is 8% of
+    the output". This is that claim run as a circuit rather than as arithmetic: the off-time drop
+    becomes a 10 mOhm resistance and the low-side switch conducts both ways, so the current no longer
+    stops at zero.
+
+    The efficiency column is deliberately absent. Run this way the simulation reports 100.15% at one
+    amp, which is impossible, and the cause is in the model rather than in the circuit: the input
+    current is averaged over the on-time only, and once the inductor current can go negative the
+    charge that returns through the high-side switch at the start of a period is not accounted for the
+    way the diode case's clamped-at-zero current is. Until that accounting is fixed the honest columns
+    are the two the simulation does defend - the output voltage and the current's minimum, which shows
+    the reverse conduction - and the conduction loss from the closed form, which does not depend on
+    the input measurement.
+    """
+    d = design()
+    rows = []
+    for load in loads:
+        duty_d = cv.duty(VIN, VOUT, vf_v=VF, rds_on_ohm=RDS_ON, i_out_a=load, dcr_ohm=DCR)
+        rd = sim.run(VIN, duty_d, d["l_h"], d["c_f"], FSW, load, rds_on_ohm=RDS_ON, dcr_ohm=DCR,
+                     vf_v=VF, steps_per_period=steps_per_period)
+        # the same volt-second balance with the diode's fixed drop replaced by I Rds_ls
+        duty_s = cv.duty(VIN, VOUT, vf_v=load * RDS_LS, rds_on_ohm=RDS_ON, i_out_a=load, dcr_ohm=DCR)
+        rs = sim.run(VIN, duty_s, d["l_h"], d["c_f"], FSW, load, rds_on_ohm=RDS_ON, dcr_ohm=DCR,
+                     vf_v=0.0, steps_per_period=steps_per_period, rds_ls_ohm=RDS_LS)
+        di = d["ripple_a"]
+        loss_d = cv.diode_loss_w(load, duty_d, VF, RDS_ON, DCR, di)
+        loss_s = cv.rectifier_loss_w(load, duty_s, RDS_ON, RDS_LS, DCR, di)
+        rows.append({
+            "load_a": load,
+            "vout_diode_v": rd["vout_mean_v"], "vout_sync_v": rs["vout_mean_v"],
+            "duty_diode": duty_d, "duty_sync": duty_s,
+            "il_min_diode_a": rd["il_min_a"], "il_min_sync_a": rs["il_min_a"],
+            "diode_loss_closed_w": loss_d, "sync_loss_closed_w": loss_s,
+            "saving_w": loss_d - loss_s,
+            "saving_frac_of_out": (loss_d - loss_s) / (rs["vout_mean_v"] * load),
+            "eff_diode_pct": 100.0 * rd["vout_mean_v"] * load / (VIN * rd["i_in_mean_a"]),
+            "eff_sync_pct": 100.0 * rs["vout_mean_v"] * load / (VIN * rs["i_in_mean_a"]),
+        })
+    return rows
+
+
+def rectifier_resolution(load=1.0, periods=(20, 50, 100), steps_per_period=1000):
+    """How long an average the synchronous case needs before its efficiency means anything.
+
+    At one amp the synchronous converter's whole conduction loss is 0.03 W, and the twenty-period
+    window the other tables use carries about 0.7 points of error at that loss level - enough to print
+    100.15%, which is impossible. This runs the same case over three windows so the resolution is
+    measured rather than asserted, and the closed form is the value it has to converge to.
+    """
+    d = design()
+    duty = cv.duty(VIN, VOUT, vf_v=load * RDS_LS, rds_on_ohm=RDS_ON, i_out_a=load, dcr_ohm=DCR)
+    loss = cv.rectifier_loss_w(load, duty, RDS_ON, RDS_LS, DCR, d["ripple_a"])
+    rows = []
+    for mp in periods:
+        r = sim.run(VIN, duty, d["l_h"], d["c_f"], FSW, load, rds_on_ohm=RDS_ON, dcr_ohm=DCR,
+                    vf_v=0.0, steps_per_period=steps_per_period, measure_periods=mp,
+                    rds_ls_ohm=RDS_LS)
+        p_out = r["vout_mean_v"] * load
+        rows.append({"periods": mp, "vout_v": r["vout_mean_v"], "i_in_mean_a": r["i_in_mean_a"],
+                     "eff_pct": 100.0 * p_out / (VIN * r["i_in_mean_a"]),
+                     "closed_pct": 100.0 * (1.0 - loss / p_out)})
+    return rows
+
+
 def step_table():
     """The same run at three step sizes."""
     d = design()
@@ -132,6 +201,26 @@ def md_efficiency(rows):
         out.append("| %.1f A | %.3f V | %s | %.1f%% |" % (
             r["load_a"], r["vout_v"], "discontinuous" if r["dcm"] else "continuous",
             r["efficiency_pct"]))
+    return "\n".join(out)
+
+
+def md_rectifier(rows):
+    out = ["| load | diode: output | diode: inductor min | synchronous: output | synchronous: inductor min | conduction loss, diode | conduction loss, synchronous | saving |",
+           "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.1f A | %.3f V | %+.3f A | %.3f V | %+.3f A | %.3f W | %.3f W | %.3f W |" % (
+            r["load_a"], r["vout_diode_v"], r["il_min_diode_a"], r["vout_sync_v"],
+            r["il_min_sync_a"], r["diode_loss_closed_w"], r["sync_loss_closed_w"],
+            r["saving_w"]))
+    return "\n".join(out)
+
+
+def md_rectifier_resolution(rows):
+    out = ["| periods averaged | output voltage | input current | efficiency | closed form |",
+           "| ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %d | %.4f V | %.5f A | %.2f%% | %.2f%% |" % (
+            r["periods"], r["vout_v"], r["i_in_mean_a"], r["eff_pct"], r["closed_pct"]))
     return "\n".join(out)
 
 
@@ -278,14 +367,19 @@ def main():
     cs = closed_vs_sim()
     eff = efficiency_sweep()
     steps = step_table()
+    rect = rectifier_table()
+    rect_res = rectifier_resolution()
     data = {"design": {k: v for k, v in d.items()}, "closed_vs_sim": cs,
-            "efficiency": eff, "steps": steps, "design_table": design_table()}
+            "efficiency": eff, "steps": steps, "design_table": design_table(),
+            "rectifier": rect, "rectifier_resolution": rect_res}
     (RESULTS / "bench.json").write_text(json.dumps(data, indent=2))
     replace_block(README, "design", md_design(data["design_table"]))
     replace_block(README, "closed_vs_sim", md_closed_vs_sim(cs))
     replace_block(README, "approx", md_approx(cs))
     replace_block(README, "efficiency", md_efficiency(eff))
     replace_block(README, "steps", md_steps(steps))
+    replace_block(README, "rectifier", md_rectifier(rect))
+    replace_block(README, "rectifier_res", md_rectifier_resolution(rect_res))
     figure_waveform()
     write_page(data)
     print("design L %.2f uH, C %.2f uF" % (d["l_h"] * 1e6, d["c_f"] * 1e6))

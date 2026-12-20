@@ -27,7 +27,7 @@ def steady_vout(vin_v, duty_v, i_out_a=0.0, rds_on_ohm=0.0, dcr_ohm=0.0, vf_v=0.
 def run(vin_v: float, duty_v: float, inductance_h: float, capacitance_f: float, fsw_hz: float,
         i_out_a: float, rds_on_ohm: float = 0.0, dcr_ohm: float = 0.0, vf_v: float = 0.0,
         settle_periods: int = 2000, settle_steps: int = 400, measure_periods: int = 20,
-        steps_per_period: int = 1000, trace: bool = False):
+        steps_per_period: int = 1000, trace: bool = False, rds_ls_ohm: float | None = None):
     """Integrate the converter and report what the last periods did.
 
     The run settles at a coarse step - the tank's ring is slow and its amplitude is what matters -
@@ -37,6 +37,14 @@ def run(vin_v: float, duty_v: float, inductance_h: float, capacitance_f: float, 
     the peak-to-peak ripple of the inductor current and of the output voltage over the final period,
     and whether the current reached zero in it - the difference between continuous and
     discontinuous conduction.
+
+    ``rds_ls_ohm`` swaps the diode for a synchronous rectifier: the off-time drop becomes a
+    resistance rather than a fixed forward voltage, and the low-side switch conducts in both
+    directions, so the inductor current may go negative and the converter stays in continuous
+    conduction at any load. There is no dead time and no body-diode drop in this model, which is the
+    same optimism the diode case already carries. The input current is still counted only while the
+    high-side switch is on, so energy pushed back into the input during the off-time is not credited:
+    at these duties the current is positive almost all of the off-time, and the bench says so.
     """
     if inductance_h <= 0.0 or capacitance_f <= 0.0 or fsw_hz <= 0.0:
         raise ValueError("L, C and f must be positive")
@@ -47,12 +55,16 @@ def run(vin_v: float, duty_v: float, inductance_h: float, capacitance_f: float, 
     period = 1.0 / fsw_hz
     dt = period / steps_per_period
     on_steps = int(round(duty_v * steps_per_period))
+    sync = rds_ls_ohm is not None
+    v_off = (i_out_a * rds_ls_ohm) if sync else vf_v
     il = i_out_a
-    vc = steady_vout(vin_v, duty_v, i_out_a, rds_on_ohm, dcr_ohm, vf_v)
+    vc = steady_vout(vin_v, duty_v, i_out_a, rds_on_ohm, dcr_ohm, v_off)
 
     def deriv(il, vc, on):
         if on:
             dil = (vin_v - vc - il * (rds_on_ohm + dcr_ohm)) / inductance_h
+        elif sync:
+            dil = (-vc - il * (dcr_ohm + rds_ls_ohm)) / inductance_h
         elif il > 0.0:
             dil = (-vc - il * dcr_ohm - vf_v) / inductance_h
         else:
@@ -60,7 +72,7 @@ def run(vin_v: float, duty_v: float, inductance_h: float, capacitance_f: float, 
         return dil, (il - i_out_a) / capacitance_f
 
     def advance(il, vc, on, h):
-        if not on and il <= 0.0:
+        if not on and il <= 0.0 and not sync:
             return 0.0, vc - i_out_a * h / capacitance_f
         k1 = deriv(il, vc, on)
         k2 = deriv(il + 0.5 * h * k1[0], vc + 0.5 * h * k1[1], on)
@@ -68,7 +80,7 @@ def run(vin_v: float, duty_v: float, inductance_h: float, capacitance_f: float, 
         k4 = deriv(il + h * k3[0], vc + h * k3[1], on)
         nxt_il = il + h * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]) / 6.0
         nxt_vc = vc + h * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]) / 6.0
-        if not on and nxt_il < 0.0:
+        if not on and nxt_il < 0.0 and not sync:
             nxt_il = 0.0
         return nxt_il, nxt_vc
 
