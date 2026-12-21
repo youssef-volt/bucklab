@@ -283,3 +283,36 @@ def test_the_esr_does_not_move_the_efficiency_at_this_scale():
     p_out = VOUT * IOUT
     assert abs(100.0 * p_out / (VIN * worst["i_in_mean_a"])
                - 100.0 * p_out / (VIN * base["i_in_mean_a"])) < 0.01
+
+
+def test_core_loss_follows_steinmetz_and_vanishes_with_no_ripple():
+    from bucklab import converter as C
+    base = C.core_loss_w(400e3, 0.729, 10e-6, 10, 100e-6)
+    # the frequency exponent, the flux exponent and the zero
+    assert abs(C.core_loss_w(800e3, 0.729, 10e-6, 10, 100e-6) / base - 2.0 ** 1.24) < 1e-9
+    assert abs(C.core_loss_w(400e3, 2 * 0.729, 10e-6, 10, 100e-6) / base - 2.0 ** 2.0) < 1e-9
+    assert C.core_loss_w(400e3, 0.0, 10e-6, 10, 100e-6) == 0.0
+
+
+def test_core_loss_is_not_a_correction_on_this_converter():
+    from bucklab import converter as C
+    rows = C.core_loss_rows()
+    by = {r["i_out_a"]: r for r in rows}
+    # the ripple does not move with load here, so the core loss does not either
+    assert all(abs(r["core_w"] - rows[0]["core_w"]) < 1e-12 for r in rows)
+    # and at the design load it is larger than the copper, which is the finding
+    assert by[2.0]["core_over_copper"] > 1.0
+    # with a control that makes it move: four times the core area is a quarter of the flux swing and
+    # a sixteenth of the loss per cubic metre (core_loss_w is per m3; core_loss_rows multiplies by the
+    # core's own volume)
+    base = C.core_loss_w(400e3, 0.729, 10e-6, 10, 100e-6)
+    assert abs(C.core_loss_w(400e3, 0.729, 10e-6, 10, 400e-6) / base - 1.0 / 16.0) < 1e-9
+
+
+def test_the_readme_quotes_the_core_loss_table():
+    import pathlib
+    from bucklab import converter as C
+    text = pathlib.Path(__file__).resolve().parent.parent.joinpath("README.md").read_text()
+    for line in C.core_loss_markdown(C.core_loss_rows()).splitlines():
+        if line.startswith("|"):
+            assert line in text, line

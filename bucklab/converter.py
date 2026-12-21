@@ -117,6 +117,56 @@ def switching_loss_w(vin_v: float, i_out_a: float, fsw_hz: float, t_rise_s: floa
     return overlap + gate
 
 
+def core_loss_w(fsw_hz: float, ripple_a: float, inductance_h: float, turns: int,
+                ae_m2: float, steinmetz=(150.0, 1.24, 2.0)) -> float:
+    """The inductor's core loss by Steinmetz, W - the term the efficiency table does not have.
+
+    The Limits say core loss is absent and that the efficiency table is therefore optimistic above the
+    design load. The flux swing is set by the ripple: ``dI = L dB N Ae``, so
+
+        dB = L dI / (N Ae)          P = k f^a dB^b   with dB in tesla, f in hertz, P in W per m3
+
+    ``steinmetz`` is ``(k, a, b)`` in the per-cubic-metre form, and the volume is the core's effective
+    area times its effective length, which this takes as ``ae_m2`` and a length you supply. The three
+    coefficients are an assumed ferrite, not a measured one - the same standing as every other device
+    parameter here - and the point of the term is where it overtakes the copper, not its absolute size.
+    """
+    if fsw_hz <= 0.0 or turns <= 0 or ae_m2 <= 0.0:
+        raise ValueError("a core loss needs a frequency, turns and an area")
+    k, a, b = steinmetz
+    db = inductance_h * ripple_a / (turns * ae_m2)
+    return k * (fsw_hz ** a) * (max(db, 0.0) ** b)
+
+
+def core_loss_rows(currents=(0.5, 1.0, 2.0, 4.0), vin_v=12.0, vout_v=5.0, inductance_h=10e-6,
+                   fsw_hz=400e3, turns=10, ae_m2=100e-6, le_m=0.05,
+                   dcr_ohm=0.02, rds_on_ohm=0.02):
+    """Core loss against load, beside the copper it has to be compared with.
+
+    The ripple grows as the load falls - the duty shrinks and the inductance sees more volts-seconds -
+    so the core loss does too, in the direction a designer expects and by an amount this table is here
+    to state.
+    """
+    rows = []
+    for i in currents:
+        d = vout_v / vin_v
+        ripple = ripple_current_a(vin_v, vout_v, inductance_h, fsw_hz)
+        copper = conduction_loss_w(i, d, rds_on_ohm, dcr_ohm, ripple)
+        core = core_loss_w(fsw_hz, ripple, inductance_h, turns, ae_m2) * ae_m2 * le_m
+        rows.append({"i_out_a": i, "ripple_a": ripple, "copper_w": copper, "core_w": core,
+                     "core_over_copper": core / copper if copper > 0 else float("inf")})
+    return rows
+
+
+def core_loss_markdown(rows) -> str:
+    out = ["| load | ripple | copper loss | core loss | core over copper |",
+           "| ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.1f A | %.3f A | %.4f W | %.4f W | %.2f |" % (
+            r["i_out_a"], r["ripple_a"], r["copper_w"], r["core_w"], r["core_over_copper"]))
+    return "\n".join(out)
+
+
 def rectifier_loss_w(i_out_a: float, duty_v: float, rds_on_ohm: float, rds_ls_ohm: float,
                      dcr_ohm: float, ripple_a: float) -> float:
     """Conduction loss with a synchronous rectifier, W: the low side is a resistance, not a drop.

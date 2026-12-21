@@ -365,8 +365,11 @@ known direction, and each is a candidate for the next improvement.
 - The inductor is linear and lossless apart from its series resistance. Saturation is priced in the
   section above (`l_sat_a`, the smooth `L0 / (1 + (i / i_sat)^2)` knee): the output voltage does not
   move, because the volt-second balance is a mean, while at 4 A a core that saturates at 3 A takes the
-  ripple from 0.628 A to 1.744 A and the peak from 4.31 A to 4.93 A. Core loss and the capacitance's
-  loss is still absent, so the efficiency table is still optimistic above the design load.
+  ripple from 0.628 A to 1.744 A and the peak from 4.31 A to 4.93 A. Core loss is priced in the
+  section below, and the answer is that it is not a correction: with a ferrite Steinmetz fit on a
+  small core it is 0.35 W against 0.115 W of copper at 2 A, so the efficiency table is optimistic by a
+  factor rather than by a point - and the three coefficients are assumed, so what the number says is
+  what the missing term is capable of. The capacitance's own loss is still absent.
 - The feedback loop is not modelled. The duty is fixed open loop, so the output voltage sags with
   load exactly as the drops say it should, and there is no compensation to hide it.
 - Efficiency is computed from the input current the switch actually draws, not from an input filter,
@@ -379,6 +382,35 @@ known direction, and each is a candidate for the next improvement.
   formula has no term for and which the step table shows is not fully converged. The design number is
   the formula; the simulation's ripple is what an undamped open loop does, and the two are quoted
   apart rather than reconciled.
+
+## The core loss the efficiency table does not have
+
+The Limits say core loss is absent and that the efficiency table is therefore optimistic above the
+design load. The flux swing is set by the ripple, `dB = L dI / (N Ae)`, and Steinmetz gives the loss
+from it, so the missing term can be written down and priced rather than only named.
+
+```bash
+python3 -c "from bucklab import converter; print(converter.core_loss_markdown(converter.core_loss_rows()))"
+```
+```
+<!-- coreloss:start -->
+| load | ripple | copper loss | core loss | core over copper |
+| ---: | ---: | ---: | ---: | ---: |
+| 0.5 A | 0.729 A | 0.0083 W | 0.3526 W | 42.28 |
+| 1.0 A | 0.729 A | 0.0296 W | 0.3526 W | 11.92 |
+| 2.0 A | 0.729 A | 0.1146 W | 0.3526 W | 3.08 |
+| 4.0 A | 0.729 A | 0.4546 W | 0.3526 W | 0.78 |
+<!-- coreloss:end -->
+```
+
+The answer is not a correction, it is the dominant term, and that is the finding. With a ferrite
+Steinmetz fit of `150 f^1.24 B^2` in per-cubic-metre units on a 10-turn, 100 mm2, 50 mm core, the core
+loses 0.35 W at every load - the ripple does not move with the load here, so neither does the core -
+against 0.115 W of copper at 2 A. It overtakes copper somewhere between 4 and 5 A. So the efficiency
+table is optimistic by a factor rather than by a point, and the three Steinmetz coefficients are
+assumed values of the same standing as the on-resistance: the number says what the missing term is
+capable of, not what this inductor does. Measuring it is a core-loss bench, which this repository does
+not have.
 
 ## Licence
 
