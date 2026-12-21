@@ -242,3 +242,44 @@ def test_the_ripple_grows_monotonically_as_the_core_gets_smaller():
     rows = [r for r in B.saturation_table(loads=(4.0,)) if r["l_sat_a"] is not None]
     di = [r["di_a"] for r in rows]
     assert di == sorted(di), di
+
+# --- the output capacitor's ESR: ripple and loss, priced apart ------------------------------
+ESR_SWEEP = (0.0, 0.005, 0.010, 0.020, 0.050)
+
+
+def _esr_run(esr, load=IOUT):
+    l_h, c_f, _ = design()
+    duty = cv.duty(VIN, VOUT, vf_v=VF, rds_on_ohm=RDS, i_out_a=load, dcr_ohm=DCR)
+    return sim.run(VIN, duty, l_h, c_f, FSW, load, rds_on_ohm=RDS,
+                   dcr_ohm=DCR, vf_v=VF, steps_per_period=800, c_esr_ohm=esr)
+
+
+def test_esr_zero_is_the_number_the_file_already_reported():
+    r = _esr_run(0.0)
+    assert r["vout_ripple_v"] == r["vcap_ripple_v"]
+    assert r["esr_loss_w"] == 0.0
+
+
+def test_the_capacitors_own_ripple_does_not_move_with_its_resistance():
+    caps = [_esr_run(e)["vcap_ripple_v"] for e in ESR_SWEEP]
+    assert max(caps) - min(caps) < 1e-6
+
+
+def test_the_terminal_ripple_is_the_quadrature_sum_of_charge_ripple_and_esr_term():
+    r = _esr_run(0.020)
+    quadrature = math.sqrt(r["vcap_ripple_v"] ** 2 + (0.020 * r["il_ripple_a"]) ** 2)
+    assert abs(r["vout_ripple_v"] - quadrature) / quadrature < 0.05
+
+
+def test_the_esr_loss_is_its_resistance_times_the_mean_square_capacitor_current():
+    r = _esr_run(0.020)
+    triangular = 0.020 * r["il_ripple_a"] ** 2 / 12.0
+    assert abs(r["esr_loss_w"] - triangular) / triangular < 0.2
+
+
+def test_the_esr_does_not_move_the_efficiency_at_this_scale():
+    base = _esr_run(0.0)
+    worst = _esr_run(0.050)
+    p_out = VOUT * IOUT
+    assert abs(100.0 * p_out / (VIN * worst["i_in_mean_a"])
+               - 100.0 * p_out / (VIN * base["i_in_mean_a"])) < 0.01

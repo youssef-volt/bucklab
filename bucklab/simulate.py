@@ -28,7 +28,7 @@ def run(vin_v: float, duty_v: float, inductance_h: float, capacitance_f: float, 
         i_out_a: float, rds_on_ohm: float = 0.0, dcr_ohm: float = 0.0, vf_v: float = 0.0,
         settle_periods: int = 2000, settle_steps: int = 400, measure_periods: int = 20,
         steps_per_period: int = 1000, trace: bool = False, rds_ls_ohm: float | None = None,
-        l_sat_a: float | None = None):
+        l_sat_a: float | None = None, c_esr_ohm: float = 0.0):
     """Integrate the converter and report what the last periods did.
 
     The run settles at a coarse step - the tank's ring is slow and its amplitude is what matters -
@@ -44,6 +44,12 @@ def run(vin_v: float, duty_v: float, inductance_h: float, capacitance_f: float, 
     form of a knee rather than a datasheet curve, and it is the one thing in the Limits' inductor
     entry that changes a design decision rather than a number: the ripple is inversely proportional to
     L, so a core that saturates at the design current grows the ripple that saturates it further.
+
+    ``c_esr_ohm`` puts a resistance in series with the output capacitor. The capacitor's own voltage
+    is unchanged by it - a series resistance carries no mean current, so the mean output does not
+    move - but the terminal the load sees is ``vc + ESR (iL - iout)``, which is the ripple the
+    datasheet's ESR term is about, and the current through it dissipates ``ESR i^2``. Off at zero,
+    and then every number is the one this file already reported.
 
     ``rds_ls_ohm`` swaps the diode for a synchronous rectifier: the off-time drop becomes a
     resistance rather than a fixed forward voltage, and the low-side switch conducts in both
@@ -115,6 +121,8 @@ def run(vin_v: float, duty_v: float, inductance_h: float, capacitance_f: float, 
     n = 0
     il_lo = il_hi = il
     vc_lo = vc_hi = vc
+    vt_lo = vt_hi = vc
+    sum_i2_esr = 0.0
     trace_t, trace_il, trace_vc = [], [], []
     total = measure_periods * n_steps
     last_from = total - n_steps
@@ -129,6 +137,9 @@ def run(vin_v: float, duty_v: float, inductance_h: float, capacitance_f: float, 
         if i >= last_from:
             il_lo, il_hi = min(il_lo, il), max(il_hi, il)
             vc_lo, vc_hi = min(vc_lo, vc), max(vc_hi, vc)
+            vt = vc + c_esr_ohm * (il - i_out_a)
+            vt_lo, vt_hi = min(vt_lo, vt), max(vt_hi, vt)
+            sum_i2_esr += (il - i_out_a) ** 2
         if trace:
             trace_t.append((i + 1) * dt)
             trace_il.append(il)
@@ -137,7 +148,10 @@ def run(vin_v: float, duty_v: float, inductance_h: float, capacitance_f: float, 
         "vout_mean_v": s_vc / n,
         "i_in_mean_a": s_in / n,
         "i_l_mean_a": s_il / n,
-        "vout_ripple_v": vc_hi - vc_lo,
+        "vout_ripple_v": (vt_hi - vt_lo) if c_esr_ohm else (vc_hi - vc_lo),
+        "vcap_ripple_v": vc_hi - vc_lo,
+        "c_esr_ohm": c_esr_ohm,
+        "esr_loss_w": c_esr_ohm * sum_i2_esr / n_steps,
         "il_ripple_a": il_hi - il_lo,
         "il_min_a": il_lo,
         "dcm": il_lo <= 1e-9,

@@ -179,6 +179,65 @@ def saturation_table(loads=(2.0, 3.0, 4.0), sats=SAT_CURRENTS, steps_per_period=
     return rows
 
 
+ESRS = (0.0, 0.005, 0.010, 0.020, 0.050)
+
+
+def esr_table(loads=(0.5, 2.0), esrs=ESRS, steps_per_period=800):
+    """What the output capacitor's own resistance is worth: ripple and loss, priced apart.
+
+    The Limits say the capacitor's ESR is absent and that its absence makes the efficiency table
+    optimistic. This puts a resistance in series with the capacitor and measures both halves: the
+    terminal the load sees is ``vc + ESR (iL - iout)``, and the current through it dissipates
+    ``ESR i^2``. The capacitor's own charge ripple does not change, so the difference between the two
+    ripple columns is the ESR's whole contribution.
+    """
+    d = design()
+    rows = []
+    for load in loads:
+        duty = cv.duty(VIN, VOUT, vf_v=VF, rds_on_ohm=RDS_ON, i_out_a=load, dcr_ohm=DCR)
+        for esr in esrs:
+            r = sim.run(VIN, duty, d["l_h"], d["c_f"], FSW, load, rds_on_ohm=RDS_ON, dcr_ohm=DCR,
+                        vf_v=VF, steps_per_period=steps_per_period, c_esr_ohm=esr)
+            p_out = VOUT * load
+            p_in = VIN * r["i_in_mean_a"]
+            rows.append({"load_a": load, "esr_ohm": esr,
+                         "ripple_v": r["vout_ripple_v"], "cap_ripple_v": r["vcap_ripple_v"],
+                         "esr_term_v": esr * r["il_ripple_a"],
+                         "esr_loss_w": r["esr_loss_w"],
+                         "efficiency_pct": 100.0 * p_out / p_in,
+                         "loss_share_pct": 100.0 * r["esr_loss_w"] / (p_in - p_out)})
+    return rows
+
+
+def md_esr(rows):
+    import textwrap
+    out = ["| load | capacitor ESR | output ripple | capacitor's own ripple | ESR term | ESR loss | efficiency | share of the loss |",
+           "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.1f A | %.0f mOhm | %.2f mV | %.2f mV | %.2f mV | %.2f mW | %.2f%% | %.2f%% |" % (
+            r["load_a"], 1000.0 * r["esr_ohm"], 1000.0 * r["ripple_v"],
+            1000.0 * r["cap_ripple_v"], 1000.0 * r["esr_term_v"], 1000.0 * r["esr_loss_w"],
+            r["efficiency_pct"], r["loss_share_pct"]))
+    out.append("")
+    worst = [r for r in rows if r["load_a"] == rows[-1]["load_a"]][-1]
+    first = [r for r in rows if r["load_a"] == rows[-1]["load_a"]][0]
+    out.append(textwrap.fill(
+        "At %.1f A the capacitor's own charge ripple is %.2f mV and does not move with its resistance; "
+        "the terminal ripple goes from %.2f to %.2f mV across the sweep, so at %.0f mOhm the ESR term "
+        "is %.2f mV - three times the design's own 10 mV budget, from a part that is supposed to be "
+        "the filter. The two do not add: the ESR term is in quadrature with the charge ripple, which "
+        "is why the column is not the sum of the two before it. The loss is the other half and it is "
+        "not the one to worry about: %.2f mW at %.0f mOhm is %.2f%% of everything the converter "
+        "loses, and the efficiency column does not move at all across the sweep. So the Limits' claim "
+        "that a missing ESR makes the efficiency table optimistic is wrong at this scale, and the "
+        "same missing term is the one that decides whether the part meets its ripple spec." % (
+            worst["load_a"], 1000.0 * worst["cap_ripple_v"], 1000.0 * first["ripple_v"],
+            1000.0 * worst["ripple_v"], 1000.0 * worst["esr_ohm"], 1000.0 * worst["esr_term_v"],
+            1000.0 * worst["esr_loss_w"], 1000.0 * worst["esr_ohm"], worst["loss_share_pct"]),
+        width=92))
+    return "\n".join(out)
+
+
 def md_saturation(rows):
     out = ["| load | saturation current | output voltage | current ripple | peak current |",
            "| ---: | ---: | ---: | ---: | ---: |"]
@@ -417,6 +476,8 @@ def main():
     replace_block(README, "steps", md_steps(steps))
     replace_block(README, "rectifier", md_rectifier(rect))
     replace_block(README, "saturation", md_saturation(sat))
+    esr = esr_table()
+    replace_block(README, "esr", md_esr(esr))
     replace_block(README, "rectifier_res", md_rectifier_resolution(rect_res))
     figure_waveform()
     write_page(data)

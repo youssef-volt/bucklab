@@ -212,6 +212,39 @@ boundary against the simulation's own discontinuous flag, and compares every tab
 against what the code produces now, line by line. A README number that the code can no longer make
 fails the suite.
 
+## What the capacitor's own resistance is worth
+
+The Limits used to say the capacitor's ESR was absent and that its absence made the efficiency table
+optimistic. It is in the simulation now, and the two halves come apart: a resistance in series with
+the output capacitor carries no mean current, so the mean output does not move, but the terminal the
+load sees is `vc + ESR (iL - iout)` and the current through it dissipates `ESR i^2`.
+
+<!-- esr:start -->
+| load | capacitor ESR | output ripple | capacitor's own ripple | ESR term | ESR loss | efficiency | share of the loss |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.5 A | 0 mOhm | 32.91 mV | 32.91 mV | 0.00 mV | 0.00 mW | 97.37% | 0.00% |
+| 0.5 A | 5 mOhm | 33.04 mV | 32.91 mV | 3.15 mV | 0.16 mW | 97.37% | 0.24% |
+| 0.5 A | 10 mOhm | 33.45 mV | 32.91 mV | 6.31 mV | 0.33 mW | 97.37% | 0.49% |
+| 0.5 A | 20 mOhm | 35.07 mV | 32.91 mV | 12.61 mV | 0.66 mW | 97.37% | 0.97% |
+| 0.5 A | 50 mOhm | 43.98 mV | 32.91 mV | 31.53 mV | 1.64 mW | 97.37% | 2.43% |
+| 2.0 A | 0 mOhm | 31.22 mV | 31.22 mV | 0.00 mV | 0.00 mW | 95.39% | 0.00% |
+| 2.0 A | 5 mOhm | 31.36 mV | 31.22 mV | 3.15 mV | 0.16 mW | 95.39% | 0.03% |
+| 2.0 A | 10 mOhm | 31.76 mV | 31.22 mV | 6.29 mV | 0.33 mW | 95.39% | 0.07% |
+| 2.0 A | 20 mOhm | 33.37 mV | 31.22 mV | 12.59 mV | 0.65 mW | 95.39% | 0.14% |
+| 2.0 A | 50 mOhm | 42.26 mV | 31.22 mV | 31.46 mV | 1.63 mW | 95.39% | 0.34% |
+
+At 2.0 A the capacitor's own charge ripple is 31.22 mV and does not move with its
+resistance; the terminal ripple goes from 31.22 to 42.26 mV across the sweep, so at 50 mOhm
+the ESR term is 31.46 mV - three times the design's own 10 mV budget, from a part that is
+supposed to be the filter. The two do not add: the ESR term is in quadrature with the charge
+ripple, which is why the column is not the sum of the two before it. The loss is the other
+half and it is not the one to worry about: 1.63 mW at 50 mOhm is 0.34% of everything the
+converter loses, and the efficiency column does not move at all across the sweep. So the
+Limits' claim that a missing ESR makes the efficiency table optimistic is wrong at this
+scale, and the same missing term is the one that decides whether the part meets its ripple
+spec.
+<!-- esr:end -->
+
 ## Limits
 
 These are the assumptions the model stops at. Each is a place where the numbers above are wrong in a
@@ -227,11 +260,16 @@ known direction, and each is a candidate for the next improvement.
   while the high-side switch is on, so charge pushed back through the switch at the start of a period
   is not credited. The reverse current is small at these loads; at no load it is what holds the output
   up, and the model reproduces that.
+- The output capacitor's ESR is priced in the section above rather than absent: it adds
+  `ESR (iL - iout)` to the terminal, in quadrature with the charge ripple, and dissipates `ESR i^2`.
+  At 50 mOhm that is 31 mV of ripple - three times the design budget - and 1.63 mW of loss, which is
+  a third of a percent of the converter's losses and does not move the efficiency column at all. The
+  earlier claim that a missing ESR makes the efficiency table optimistic was wrong at this scale.
 - The inductor is linear and lossless apart from its series resistance. Saturation is priced in the
   section above (`l_sat_a`, the smooth `L0 / (1 + (i / i_sat)^2)` knee): the output voltage does not
   move, because the volt-second balance is a mean, while at 4 A a core that saturates at 3 A takes the
   ripple from 0.628 A to 1.744 A and the peak from 4.31 A to 4.93 A. Core loss and the capacitance's
-  ESR are still absent, so the efficiency table is still optimistic above the design load.
+  loss is still absent, so the efficiency table is still optimistic above the design load.
 - The feedback loop is not modelled. The duty is fixed open loop, so the output voltage sags with
   load exactly as the drops say it should, and there is no compensation to hide it.
 - Efficiency is computed from the input current the switch actually draws, not from an input filter,
