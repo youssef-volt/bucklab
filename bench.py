@@ -86,6 +86,55 @@ def efficiency_sweep(loads=(0.1, 0.2, 0.5, 1.0, 2.0, 3.0), steps_per_period=1000
     return rows
 
 
+RR_CHARGES = (0.0, 5e-9, 10e-9, 20e-9, 50e-9)
+
+
+def rr_sweep(charges=RR_CHARGES, load=2.0, dead_time_s=100e-9, steps_per_period=1000):
+    """What the rectifier's reverse recovery costs, priced rather than traced.
+
+    The Limits say the body diode is a fixed drop with no reverse recovery of its own. The charge is
+    a property of the junction: while the low side's body diode conducts through the dead time, it
+    stores Q_rr, and when the high side turns on that charge is swept out at the input voltage. So
+    the loss is Q_rr * Vin * fsw per second - a fixed cost per cycle, which is why it matters at a
+    light load and disappears at a heavy one. This runs the same circuit at each charge with a
+    100 ns dead time, so the diode is actually conducting when the high side comes on, and adds the
+    recovery term to the input power the efficiency is measured against.
+    """
+    d = design()
+    rows = []
+    for q in charges:
+        duty = cv.duty(VIN, VOUT, vf_v=VF, rds_on_ohm=RDS_ON, i_out_a=load, dcr_ohm=DCR)
+        r = sim.run(VIN, duty, d["l_h"], d["c_f"], FSW, load, rds_on_ohm=RDS_ON, dcr_ohm=DCR,
+                    rds_ls_ohm=RDS_ON, dead_time_s=dead_time_s, steps_per_period=steps_per_period,
+                    q_rr_c=q)
+        p_out = r["vout_mean_v"] * load
+        p_in = VIN * r["i_in_mean_a"]
+        rows.append({"q_rr_nc": 1e9 * q, "rr_loss_mw": 1e3 * r["rr_loss_w"],
+                     "efficiency_pct": 100.0 * p_out / (p_in + r["rr_loss_w"]),
+                     "body_diode_mw": 1e3 * r["body_diode_loss_w"],
+                     "vout_v": r["vout_mean_v"]})
+    return rows
+
+
+def rr_markdown(rows):
+    import textwrap
+    lines = ["| reverse recovery charge | recovery loss at 2 A | efficiency at 2 A | body-diode loss |",
+             "| ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        lines.append("| %.0f nC | %.1f mW | %.2f%% | %.1f mW |" % (
+            r["q_rr_nc"], r["rr_loss_mw"], r["efficiency_pct"], r["body_diode_mw"]))
+    lines.append("")
+    first, last = rows[0], rows[-1]
+    lines.append(textwrap.fill(
+        "At 400 kHz and 12 V in, the recovery loss is %.1f mW at %.0f nC and %.1f mW at %.0f nC, "
+        "which takes the efficiency at 2 A from %.2f%% to %.2f%%. It is a fixed cost per cycle "
+        "rather than a fraction of the load, so the same charge costs the same watts at 100 mA as "
+        "at 2 A, and it is the light-load end where that matters."
+        % (last["rr_loss_mw"], last["q_rr_nc"], rows[1]["rr_loss_mw"], rows[1]["q_rr_nc"],
+           first["efficiency_pct"], last["efficiency_pct"]), width=92))
+    return "\n".join(lines)
+
+
 def rectifier_table(loads=(0.5, 1.0, 2.0, 3.0), steps_per_period=1000):
     """The diode against a synchronous rectifier, load by load, from the same circuit.
 

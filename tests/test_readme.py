@@ -74,3 +74,19 @@ def test_results_file_matches_a_fresh_run():
 
 def test_dead_time_table_matches():
     assert block("dead_time") == bench.md_dead_time(bench.dead_time_table()).strip()
+
+
+def test_rr_table_matches():
+    assert block("rr") == bench.rr_markdown(bench.rr_sweep()).strip()
+
+
+def test_the_recovery_loss_is_the_charge_times_the_input_voltage_per_cycle():
+    import json
+    rows = bench.rr_sweep(charges=(0.0, 20e-9))
+    assert rows[0]["rr_loss_mw"] == 0.0
+    # Q_rr * Vin * fsw, in mW: 20 nC at 12 V and 400 kHz is 96 mW
+    assert abs(rows[1]["rr_loss_mw"] - 96.0) < 1e-6, rows[1]
+    # and it costs efficiency rather than adding any: the charge is a loss, so the column falls
+    assert rows[1]["efficiency_pct"] < rows[0]["efficiency_pct"]
+    # the circuit is the same one at every charge, so the diode loss does not move
+    assert abs(rows[1]["body_diode_mw"] - rows[0]["body_diode_mw"]) < 1e-9

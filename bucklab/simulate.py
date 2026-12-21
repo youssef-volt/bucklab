@@ -30,7 +30,7 @@ def run(vin_v: float, duty_v: float, inductance_h: float, capacitance_f: float, 
         steps_per_period: int = 1000, trace: bool = False, rds_ls_ohm: float | None = None,
         l_sat_a: float | None = None, c_esr_ohm: float = 0.0,
         dead_time_s: float = 0.0, dead_time_high_s: float | None = None,
-        body_diode_vf_v: float = 0.7):
+        body_diode_vf_v: float = 0.7, q_rr_c: float = 0.0):
     """Integrate the converter and report what the last periods did.
 
     The run settles at a coarse step - the tank's ring is slow and its amplitude is what matters -
@@ -214,6 +214,13 @@ def run(vin_v: float, duty_v: float, inductance_h: float, capacitance_f: float, 
         "measured_periods": measure_periods,
         "dead_time_s": dead_time_s, "dead_time_high_s": dead_hi_s,
         "body_diode_loss_w": sum_body / (measure_periods * period),
+        #: the low side's body diode is conducting during the dead time, and when the high side turns
+        #: on it has to sweep that junction's stored charge out at the input voltage. The charge is a
+        #: property of the diode, so the loss is Q_rr * Vin per cycle - one number per cycle, not a
+        #: waveform: this model does not put the recovery current into the trace, and it is priced
+        #: here instead. Zero charge is zero loss and leaves every other number in this repository
+        #: exactly where it was.
+        "rr_loss_w": q_rr_c * vin_v * fsw_hz,
     }
     if trace:
         out.update({"t": trace_t, "il": trace_il, "vout": trace_vc})

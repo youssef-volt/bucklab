@@ -287,13 +287,53 @@ inside the gap, the *high-side* diode carries it, and the missing on-time is han
 output - so the sag nearly vanishes while the efficiency collapses, because the loss is fixed and the
 output is not.
 
+## The recovery charge, which the dead time makes room for
+
+The Limits say the body diode is a fixed drop rather than a junction with a reverse recovery of its
+own. The dead time is what gives it something to recover from: while the low side's body diode
+conducts through the gap it stores a charge `Q_rr`, and when the high side turns on that charge is
+swept out at the input voltage. So the cost is `Q_rr * Vin * fsw` per second, a fixed cost per cycle
+rather than a fraction of the load.
+
+```bash
+python3 -c "import bench; print(bench.rr_markdown(bench.rr_sweep()))"
+```
+```
+<!-- rr:start -->
+| reverse recovery charge | recovery loss at 2 A | efficiency at 2 A | body-diode loss |
+| ---: | ---: | ---: | ---: |
+| 0 nC | 0.0 mW | 97.80% | 111.6 mW |
+| 5 nC | 24.0 mW | 97.55% | 111.6 mW |
+| 10 nC | 48.0 mW | 97.31% | 111.6 mW |
+| 20 nC | 96.0 mW | 96.82% | 111.6 mW |
+| 50 nC | 240.0 mW | 95.40% | 111.6 mW |
+
+At 400 kHz and 12 V in, the recovery loss is 240.0 mW at 50 nC and 24.0 mW at 5 nC, which
+takes the efficiency at 2 A from 97.80% to 95.40%. It is a fixed cost per cycle rather than
+a fraction of the load, so the same charge costs the same watts at 100 mA as at 2 A, and it
+is the light-load end where that matters.
+<!-- rr:end -->
+```
+
+At 400 kHz and 12 V in, 20 nC - an ordinary MOSFET of this size - is 96 mW, which takes the
+efficiency at 2 A from 97.80% to 96.82%, and 50 nC is 240 mW and 2.4 points. The zero-charge row is
+the synchronous circuit with a 100 ns gap, which is why it reads 97.80% rather than the diode table's
+94.1%: the rectifier sections above are the diode, and this is the switch that replaces it.
+
+What this is and is not: the loss is priced, not traced. The recovery current is not in the waveform,
+so the output ripple and the peak inductor current here are the ones without it - and the charge is
+one number for the junction rather than a curve against current and temperature, which is what a
+datasheet would give you.
+
 ## Limits
 
 These are the assumptions the model stops at. Each is a place where the numbers above are wrong in a
 known direction, and each is a candidate for the next improvement.
 
 - The switch is resistive when on and instantaneous when changing state, apart from the linear
-  overlap used for the switching loss. There is no ringing and no reverse recovery, and the dead time
+  overlap used for the switching loss. There is no ringing, and the reverse recovery is priced in the
+  section above rather than traced: `q_rr_c` charges `Q_rr * Vin * fsw` to the input power, 96 mW at
+  20 nC on this converter, and the recovery current is not in the waveform. The dead time
   is priced in the section above rather than absent: a gap of 100 ns at 400 kHz costs 0.53 V of
   output and 1.1 points of efficiency at 2 A, and a third of the converter at 50 mA, because the
   body-diode loss is fixed while the output is not. What that model does not have is a dead time that
