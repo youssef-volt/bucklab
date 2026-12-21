@@ -70,3 +70,7 @@ def test_results_file_matches_a_fresh_run():
     fresh = bench.closed_vs_sim()
     assert data["closed_vs_sim"]["vout_sim"] == fresh["vout_sim"]
     assert data["closed_vs_sim"]["duty"] == fresh["duty"]
+
+
+def test_dead_time_table_matches():
+    assert block("dead_time") == bench.md_dead_time(bench.dead_time_table()).strip()

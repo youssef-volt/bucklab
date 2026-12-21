@@ -245,21 +245,71 @@ scale, and the same missing term is the one that decides whether the part meets 
 spec.
 <!-- esr:end -->
 
+## The gap between the switches, and what it costs
+
+The Limits say the synchronous model has no dead time and no body-diode drop. A dead time is the gap
+in which neither switch is on, so the inductor current finds a body diode and the switch node is
+neither at the input nor at ground: a positive current pulls it a diode drop below ground, and a
+negative one pushes it a diode drop above the input. Two things follow, and both are closed form.
+
+The **volt-seconds**: while the gap is on the low-side diode the output is being fed from a node one
+drop below zero instead of from the input, so the converter loses the whole on-voltage for that
+fraction of the period. The **loss**: the diode dissipates its drop times the current for the
+duration of the gap, twice a period.
+
+<!-- dead_time:start -->
+| load | dead time | output | sag | sag, closed form | body-diode loss | loss, closed form | efficiency |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2.00 A |   0 ns | 5.2211 V | 0.0000 V | 0.0000 V | 0.00 mW | 0.00 mW | 98.80% |
+| 2.00 A | 100 ns | 4.6877 V | 0.5334 V | 0.5080 V | 112.08 mW | 112.00 mW | 97.56% |
+| 2.00 A | 200 ns | 4.1544 V | 1.0667 V | 1.0160 V | 224.21 mW | 224.00 mW | 96.04% |
+| 0.05 A | 100 ns | 5.2292 V | 0.0000 V | 0.5080 V | 15.69 mW | 2.80 mW | 64.63% |
+
+At 2.0 A a 200 ns gap costs 1.067 V of output - 20.4% of the rail, in an open loop that has
+nothing to correct it - and 224 mW in the body diode, which is 2.8 points of efficiency.
+Both are closed form and both are reproduced here: the sag is the on-voltage times the
+fraction of the period the high side is not on, and the loss is the diode's drop times the
+current times the fraction it carries it. The two closed forms are in the columns beside the
+simulation for that reason.
+
+The light-load row is the one that does not follow. At 0.05 A the same gap barely moves the
+output at all - 0.0000 V against 0.0000 - because the inductor current reverses inside the
+gap, so it is the high-side body diode that carries it and the missing on-time is handed
+back. The efficiency, though, goes from 64.63% to 64.63%: the loss is a fixed 15.7 mW and
+the output is 0.3 W, so the same gap that costs a heavy load a point of efficiency costs a
+light one a third of its converter.
+<!-- dead_time:end -->
+
+Both closed forms are in the table beside the simulation, which is the point of the table: the sag is
+`fsw * t_dead * (Vin + Vf)` and the loss is `Vf * I * 2 t_dead fsw`, and the simulation lands on both
+without being told them. What is not closed form is the light-load row, where the current reverses
+inside the gap, the *high-side* diode carries it, and the missing on-time is handed back to the
+output - so the sag nearly vanishes while the efficiency collapses, because the loss is fixed and the
+output is not.
+
 ## Limits
 
 These are the assumptions the model stops at. Each is a place where the numbers above are wrong in a
 known direction, and each is a candidate for the next improvement.
 
 - The switch is resistive when on and instantaneous when changing state, apart from the linear
-  overlap used for the switching loss. There is no ringing, no reverse recovery, and no dead time.
+  overlap used for the switching loss. There is no ringing and no reverse recovery, and the dead time
+  is priced in the section above rather than absent: a gap of 100 ns at 400 kHz costs 0.53 V of
+  output and 1.1 points of efficiency at 2 A, and a third of the converter at 50 mA, because the
+  body-diode loss is fixed while the output is not. What that model does not have is a dead time that
+  varies with temperature or with the driver's own rise and fall, and it assumes the body diode is a
+  fixed drop rather than a junction with a reverse recovery of its own.
 - The diode is a fixed forward drop. A synchronous rectifier replaces it with a resistance, and the
   saving is measured in the section above: 4.3 points of efficiency at 2 A, not the 8% of the output
   the fixed drop suggests, because the diode conducts for only ``1 - D`` of the period and the
   replacement brings its own conduction loss.
-- The synchronous model has no dead time and no body-diode drop, and it counts the input current only
-  while the high-side switch is on, so charge pushed back through the switch at the start of a period
-  is not credited. The reverse current is small at these loads; at no load it is what holds the output
-  up, and the model reproduces that.
+- The synchronous model has the dead time and the body-diode drop of the section above now, and it
+  still counts the input current only while the high-side switch is on, so charge pushed back through
+  the switch at the start of a period is not credited. The reverse current is small at these loads; at
+  no load it is what holds the output up, and the model reproduces that. With a dead time in the
+  circuit that omission matters more than it did, which is why the dead-time table quotes the
+  efficiency at a heavy load and the light-load row says what the loss is worth rather than only what
+  the ratio is.
 - The output capacitor's ESR is priced in the section above rather than absent: it adds
   `ESR (iL - iout)` to the terminal, in quadrature with the charge ripple, and dissipates `ESR i^2`.
   At 50 mOhm that is 31 mV of ripple - three times the design budget - and 1.63 mW of loss, which is

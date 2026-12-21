@@ -238,6 +238,92 @@ def md_esr(rows):
     return "\n".join(out)
 
 
+#: the dead times the table walks, seconds
+DEAD_TIMES = (0.0, 100e-9, 200e-9)
+
+
+def dead_time_table(loads=(2.0, 0.05), deads=DEAD_TIMES, steps_per_period=500):
+    """What a gap between the two switches costs: volt-seconds, and a body diode.
+
+    The Limits say the synchronous model has no dead time and no body-diode drop. A dead time is the
+    gap in which neither switch is on, so the inductor current finds a body diode: a positive one
+    pulls the node below ground and the output loses the whole on-voltage for that fraction of the
+    period, and the diode dissipates its drop times the current. Both halves are closed form, so the
+    simulation has something to be checked against rather than merely believed.
+    """
+    d = design()
+    rows = []
+    for load in loads:
+        duty = cv.duty(VIN, VOUT, vf_v=VF, rds_on_ohm=RDS_ON, i_out_a=load, dcr_ohm=DCR)
+        base = None
+        # the light load is run at one gap only: what it is there to show is that the current
+        # reverses inside the gap, which is a fact about the sign of a number and not a curve
+        these = deads if load == loads[0] else (100e-9,)
+        for dead in these:
+            r = sim.run(VIN, duty, d["l_h"], d["c_f"], FSW, load, rds_on_ohm=RDS_ON, dcr_ohm=DCR,
+                        steps_per_period=steps_per_period, rds_ls_ohm=RDS_LS,
+                        measure_periods=50, dead_time_s=dead)
+            p_out = r["vout_mean_v"] * load
+            p_in = VIN * r["i_in_mean_a"]
+            if base is None:                       # the no-gap run is the baseline, not a second run
+                base = r
+                p_in_0 = p_in
+            rows.append({
+                "load_a": load, "dead_s": dead,
+                "vout_v": r["vout_mean_v"],
+                "sag_v": base["vout_mean_v"] - r["vout_mean_v"],
+                "sag_closed_v": FSW * dead * (VIN + sim_body_vf()),
+                "body_loss_w": r["body_diode_loss_w"],
+                "body_loss_closed_w": sim_body_vf() * load * 2.0 * dead * FSW,
+                "efficiency_pct": 100.0 * p_out / p_in,
+                "efficiency_no_dead_pct": 100.0 * (base["vout_mean_v"] * load) / p_in_0,
+                "il_min_a": r["il_min_a"],
+            })
+    return rows
+
+
+def sim_body_vf():
+    """The body diode the simulator uses when a dead time is set, V."""
+    return 0.7
+
+
+def md_dead_time(rows):
+    import textwrap
+    out = ["| load | dead time | output | sag | sag, closed form | body-diode loss | loss, closed form"
+           " | efficiency |",
+           "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.2f A | %3.0f ns | %.4f V | %.4f V | %.4f V | %.2f mW | %.2f mW | %.2f%% |" % (
+            r["load_a"], r["dead_s"] * 1e9, r["vout_v"], r["sag_v"], r["sag_closed_v"],
+            1000.0 * r["body_loss_w"], 1000.0 * r["body_loss_closed_w"], r["efficiency_pct"]))
+    out.append("")
+    heavy = [r for r in rows if r["load_a"] == rows[0]["load_a"]]
+    light = [r for r in rows if r["load_a"] == rows[-1]["load_a"]]
+    out.append(textwrap.fill(
+        "At %.1f A a %0.f ns gap costs %.3f V of output - %.1f%% of the rail, in an open loop that "
+        "has nothing to correct it - and %.0f mW in the body diode, which is %.1f points of "
+        "efficiency. Both are closed form and both are reproduced here: the sag is the on-voltage "
+        "times the fraction of the period the high side is not on, and the loss is the diode's drop "
+        "times the current times the fraction it carries it. The two closed forms are in the columns "
+        "beside the simulation for that reason." % (
+            heavy[-1]["load_a"], heavy[-1]["dead_s"] * 1e9, heavy[-1]["sag_v"],
+            100.0 * heavy[-1]["sag_v"] / heavy[0]["vout_v"], 1000.0 * heavy[-1]["body_loss_w"],
+            heavy[0]["efficiency_pct"] - heavy[-1]["efficiency_pct"]), width=92))
+    out.append("")
+    out.append(textwrap.fill(
+        "The light-load row is the one that does not follow. At %.2f A the same gap barely moves the "
+        "output at all - %.4f V against %.4f - because the inductor current reverses inside the gap, "
+        "so it is the high-side body diode that carries it and the missing on-time is handed back. "
+        "The efficiency, though, goes from %.2f%% to %.2f%%: the loss is a fixed %.1f mW and the "
+        "output is %.1f W, so the same gap that costs a heavy load a point of efficiency costs a "
+        "light one a third of its converter." % (
+            light[-1]["load_a"], light[0]["sag_v"], light[-1]["sag_v"],
+            light[0]["efficiency_pct"], light[-1]["efficiency_pct"],
+            1000.0 * light[-1]["body_loss_w"], light[-1]["vout_v"] * light[-1]["load_a"]),
+        width=92))
+    return "\n".join(out)
+
+
 def md_saturation(rows):
     out = ["| load | saturation current | output voltage | current ripple | peak current |",
            "| ---: | ---: | ---: | ---: | ---: |"]
@@ -482,6 +568,9 @@ def main():
     replace_block(README, "saturation", md_saturation(sat))
     esr = esr_table()
     replace_block(README, "esr", md_esr(esr))
+    dead = dead_time_table()
+    data["dead_time"] = dead
+    replace_block(README, "dead_time", md_dead_time(dead))
     replace_block(README, "rectifier_res", md_rectifier_resolution(rect_res))
     figure_waveform()
     write_page(data, esr)

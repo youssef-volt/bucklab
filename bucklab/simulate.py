@@ -28,7 +28,9 @@ def run(vin_v: float, duty_v: float, inductance_h: float, capacitance_f: float, 
         i_out_a: float, rds_on_ohm: float = 0.0, dcr_ohm: float = 0.0, vf_v: float = 0.0,
         settle_periods: int = 2000, settle_steps: int = 400, measure_periods: int = 20,
         steps_per_period: int = 1000, trace: bool = False, rds_ls_ohm: float | None = None,
-        l_sat_a: float | None = None, c_esr_ohm: float = 0.0):
+        l_sat_a: float | None = None, c_esr_ohm: float = 0.0,
+        dead_time_s: float = 0.0, dead_time_high_s: float | None = None,
+        body_diode_vf_v: float = 0.7):
     """Integrate the converter and report what the last periods did.
 
     The run settles at a coarse step - the tank's ring is slow and its amplitude is what matters -
@@ -51,6 +53,15 @@ def run(vin_v: float, duty_v: float, inductance_h: float, capacitance_f: float, 
     datasheet's ESR term is about, and the current through it dissipates ``ESR i^2``. Off at zero,
     and then every number is the one this file already reported.
 
+    ``dead_time_s`` puts a gap between the two switches of a synchronous rectifier: for that long
+    after the high side turns off, and again after the low side turns off, neither switch is on and
+    the inductor current freewheels through a body diode. ``dead_time_high_s`` sets the first gap
+    separately, so an asymmetric driver can be priced; it defaults to the same. During the low-side
+    gap the node sits at ``-vf`` and during the high-side gap at ``vin + vf``, which is why a
+    symmetric dead time costs volt-seconds but an asymmetric one shifts the output as well. The
+    model assumes the current is positive through the gap, which is true above the design load and
+    not true at no load. Zero is no gap at all, and then every number is the one this file reported.
+
     ``rds_ls_ohm`` swaps the diode for a synchronous rectifier: the off-time drop becomes a
     resistance rather than a fixed forward voltage, and the low-side switch conducts in both
     directions, so the inductor current may go negative and the converter stays in continuous
@@ -69,6 +80,9 @@ def run(vin_v: float, duty_v: float, inductance_h: float, capacitance_f: float, 
     dt = period / steps_per_period
     on_steps = int(round(duty_v * steps_per_period))
     sync = rds_ls_ohm is not None
+    dead_hi_s = dead_time_s if dead_time_high_s is None else dead_time_high_s
+    if (dead_time_s > 0.0 or dead_hi_s > 0.0) and not sync:
+        raise ValueError("a diode converter has no dead time to add")
     v_off = (i_out_a * rds_ls_ohm) if sync else vf_v
     il = i_out_a
     vc = steady_vout(vin_v, duty_v, i_out_a, rds_on_ohm, dcr_ohm, v_off)
@@ -78,8 +92,18 @@ def run(vin_v: float, duty_v: float, inductance_h: float, capacitance_f: float, 
             return inductance_h
         return inductance_h / (1.0 + (il / l_sat_a) ** 2)
 
-    def deriv(il, vc, on):
+    def deriv(il, vc, on, dead=None):
         l_now = inductance(il)
+        if dead:
+            # neither switch is on, so the current finds a body diode. A positive current is pulled
+            # out of the node, which puts the node one drop below ground through the low-side diode;
+            # a negative one pushes charge into the node, which puts it one drop above the input
+            # through the high-side diode.
+            if il >= 0.0:
+                return ((-vc - il * dcr_ohm - body_diode_vf_v) / l_now,
+                        (il - i_out_a) / capacitance_f)
+            return ((vin_v + body_diode_vf_v - vc - il * dcr_ohm) / l_now,
+                    (il - i_out_a) / capacitance_f)
         if on:
             dil = (vin_v - vc - il * (rds_on_ohm + dcr_ohm)) / l_now
         elif sync:
@@ -90,26 +114,50 @@ def run(vin_v: float, duty_v: float, inductance_h: float, capacitance_f: float, 
             dil = 0.0
         return dil, (il - i_out_a) / capacitance_f
 
-    def advance(il, vc, on, h):
-        if not on and il <= 0.0 and not sync:
+    def advance(il, vc, on, h, dead=False):
+        if not on and not dead and il <= 0.0 and not sync:
             return 0.0, vc - i_out_a * h / capacitance_f
-        k1 = deriv(il, vc, on)
-        k2 = deriv(il + 0.5 * h * k1[0], vc + 0.5 * h * k1[1], on)
-        k3 = deriv(il + 0.5 * h * k2[0], vc + 0.5 * h * k2[1], on)
-        k4 = deriv(il + h * k3[0], vc + h * k3[1], on)
+        k1 = deriv(il, vc, on, dead)
+        k2 = deriv(il + 0.5 * h * k1[0], vc + 0.5 * h * k1[1], on, dead)
+        k3 = deriv(il + 0.5 * h * k2[0], vc + 0.5 * h * k2[1], on, dead)
+        k4 = deriv(il + h * k3[0], vc + h * k3[1], on, dead)
         nxt_il = il + h * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]) / 6.0
         nxt_vc = vc + h * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]) / 6.0
         if not on and nxt_il < 0.0 and not sync:
             nxt_il = 0.0
         return nxt_il, nxt_vc
 
+    def phases(n_steps):
+        hi_dead = int(round(dead_hi_s / period * n_steps))
+        lo_dead = int(round(dead_time_s / period * n_steps))
+        on = int(round(duty_v * n_steps))
+
+        def phase(i):
+            # 0 high side on, 1 low-side body diode, 2 low side on, 3 high-side body diode
+            k = i % n_steps
+            if k < on - hi_dead:
+                return 0
+            if k < on:
+                return 1
+            if k < n_steps - lo_dead:
+                return 2
+            return 3
+        return phase
+
+    def split(ph):
+        # ``on`` means the high-side switch is on, which is the only phase that draws input current;
+        # the low-side phase is the "off" branch of the same inductor equation. During a dead gap
+        # the current decides which body diode carries it, so the gap is flagged and the sign of the
+        # current picks the diode inside ``deriv``.
+        return ph == 0, (ph == 1 or ph == 3)
+
     def integrate(state, n_periods, n_steps):
         il, vc = state
         dt = period / n_steps
-        on_steps = int(round(duty_v * n_steps))
+        phase = phases(n_steps)
         for i in range(n_periods * n_steps):
-            on = (i % n_steps) < on_steps
-            il, vc = advance(il, vc, on, dt)
+            on, dead = split(phase(i))
+            il, vc = advance(il, vc, on, dt, dead)
         return il, vc
 
     il, vc = integrate((il, vc), settle_periods, settle_steps)
@@ -123,15 +171,20 @@ def run(vin_v: float, duty_v: float, inductance_h: float, capacitance_f: float, 
     vc_lo = vc_hi = vc
     vt_lo = vt_hi = vc
     sum_i2_esr = 0.0
+    sum_body = 0.0
+    phase = phases(n_steps)
     trace_t, trace_il, trace_vc = [], [], []
     total = measure_periods * n_steps
     last_from = total - n_steps
     for i in range(total):
-        on = (i % n_steps) < on_steps
-        il, vc = advance(il, vc, on, dt)
+        ph = phase(i)
+        on, dead = split(ph)
+        if dead:
+            sum_body += body_diode_vf_v * abs(il) * dt
+        il, vc = advance(il, vc, on, dt, dead)
         s_il += il
         s_vc += vc
-        if on:
+        if ph == 0:
             s_in += il
         n += 1
         if i >= last_from:
@@ -159,6 +212,8 @@ def run(vin_v: float, duty_v: float, inductance_h: float, capacitance_f: float, 
         "settle_steps": settle_steps,
         "steps_per_period": steps_per_period,
         "measured_periods": measure_periods,
+        "dead_time_s": dead_time_s, "dead_time_high_s": dead_hi_s,
+        "body_diode_loss_w": sum_body / (measure_periods * period),
     }
     if trace:
         out.update({"t": trace_t, "il": trace_il, "vout": trace_vc})
