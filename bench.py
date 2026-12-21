@@ -362,7 +362,7 @@ def figure_waveform():
     plt.close(fig)
 
 
-def write_page(data):
+def write_page(data, esr):
     """A self-contained page: the tables and the figure, no scripts, no network."""
     png = base64.b64encode((FIG / "buck.png").read_bytes()).decode()
     cs = data["closed_vs_sim"]
@@ -400,6 +400,9 @@ __CLOSED__
 <h2>Efficiency and the conduction boundary</h2>
 __EFF__
 
+<h2>What the capacitor's own resistance is worth</h2>
+__ESR__
+
 <h2>The step size is not a free parameter</h2>
 __STEPS__
 
@@ -415,6 +418,7 @@ voltage %.4f V simulated against %.4f V from the volt-second balance.</p>
                 .replace("__APPROX__", md_to_html(md_approx(cs)))
                 .replace("__CLOSED__", md_to_html(md_closed_vs_sim(cs)))
                 .replace("__EFF__", md_to_html(md_efficiency(data["efficiency"])))
+                .replace("__ESR__", md_to_html(md_esr(esr)))
                 .replace("__STEPS__", md_to_html(md_steps(data["steps"])))
                 .replace("__PNG__", png)
                 .replace("%.2f uH", "%.2f uH" % (data["design"]["l_h"] * 1e6))
@@ -480,7 +484,7 @@ def main():
     replace_block(README, "esr", md_esr(esr))
     replace_block(README, "rectifier_res", md_rectifier_resolution(rect_res))
     figure_waveform()
-    write_page(data)
+    write_page(data, esr)
     print("design L %.2f uH, C %.2f uF" % (d["l_h"] * 1e6, d["c_f"] * 1e6))
     print("sim vout %.4f V, dI %.4f A, dV %.5f V, dcm %s"
           % (cs["vout_sim"], cs["di_sim"], cs["dv_sim"], cs["dcm"]))
