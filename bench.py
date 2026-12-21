@@ -558,7 +558,6 @@ def main():
     data = {"design": {k: v for k, v in d.items()}, "closed_vs_sim": cs,
             "efficiency": eff, "steps": steps, "design_table": design_table(),
             "rectifier": rect, "rectifier_resolution": rect_res, "saturation": sat}
-    (RESULTS / "bench.json").write_text(json.dumps(data, indent=2))
     replace_block(README, "design", md_design(data["design_table"]))
     replace_block(README, "closed_vs_sim", md_closed_vs_sim(cs))
     replace_block(README, "approx", md_approx(cs))
@@ -567,11 +566,17 @@ def main():
     replace_block(README, "rectifier", md_rectifier(rect))
     replace_block(README, "saturation", md_saturation(sat))
     esr = esr_table()
+    data["esr"] = esr
     replace_block(README, "esr", md_esr(esr))
     dead = dead_time_table()
     data["dead_time"] = dead
     replace_block(README, "dead_time", md_dead_time(dead))
     replace_block(README, "rectifier_res", md_rectifier_resolution(rect_res))
+    # the results file is written last, after every section it is supposed to contain has been
+    # computed: it used to be written before the ESR and dead-time tables existed, so the committed
+    # bench.json was missing both of them and a reader comparing it with the README found two tables
+    # with no numbers behind them.
+    (RESULTS / "bench.json").write_text(json.dumps(data, indent=2) + "\n")
     figure_waveform()
     write_page(data, esr)
     print("design L %.2f uH, C %.2f uF" % (d["l_h"] * 1e6, d["c_f"] * 1e6))
