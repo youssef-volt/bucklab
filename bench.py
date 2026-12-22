@@ -611,6 +611,9 @@ def main():
     replace_block(README, "closed_vs_sim", md_closed_vs_sim(cs))
     replace_block(README, "approx", md_approx(cs))
     replace_block(README, "efficiency", md_efficiency(eff))
+    ring = cv.ringing_rows(vin_v=VIN)
+    data["ringing"] = ring
+    replace_block(README, "ringing", cv.ringing_markdown(ring))
     replace_block(README, "steps", md_steps(steps))
     replace_block(README, "rectifier", md_rectifier(rect))
     replace_block(README, "saturation", md_saturation(sat))

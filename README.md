@@ -332,13 +332,51 @@ so the output ripple and the peak inductor current here are the ones without it 
 one number for the junction rather than a curve against current and temperature, which is what a
 datasheet would give you.
 
+## The switch node rings, and it is the device's voltage margin it costs
+
+The Limits say there is no ringing: the switch is resistive when on and instantaneous when changing
+state. A real loop has a few nanohenries in it - a package, a via, a centimetre of copper - and the
+device has an output capacitance, so the turn-on edge is a step into an LC and the node overshoots the
+rail. The first peak of a second-order step is `1 + exp(-pi z / sqrt(1 - z^2))`, with the damping from
+the loop's own resistance against that LC.
+
+```bash
+python3 -c "from bucklab import converter as c; print(c.ringing_markdown(c.ringing_rows()))"
+```
+```
+<!-- ringing:start -->
+| loop inductance | ring frequency | damping ratio | peak at the switch | against a 30 V part |
+| ---: | ---: | ---: | ---: | ---: |
+| 1.0 nH | 225.1 MHz | 0.35 | 15.7 V | 1.92x |
+| 2.0 nH | 159.2 MHz | 0.25 | 17.3 V | 1.73x |
+| 5.0 nH | 100.7 MHz | 0.16 | 19.3 V | 1.56x |
+| 10.0 nH | 71.2 MHz | 0.11 | 20.4 V | 1.47x |
+<!-- ringing:end -->
+```
+
+None of this moves the efficiency column, and that is the first thing to say: a ring is reactive, the
+energy comes back, and the loss it adds is what the loop resistance takes, which is milliwatts. What
+it moves is the voltage the switch has to survive. On a 12 V rail the peak at the node is 15.7 V with
+1 nH of loop inductance and 20.4 V with 10 nH, so a 30 V part keeps 1.5 to 1.9 times the peak rather
+than the 2.5 times the rail alone suggests - and a designer reading only the rail would size the part
+on the wrong number.
+
+The frequency is the other half of it. 71 to 225 MHz over that range of loop inductance is where the
+ring lives, which is above the converter's own 400 kHz by two and a half decades: it is not something
+the control loop sees, it is something the layout and the EMI filter see. A snubber or a slower gate
+drive trades efficiency for it, and this model has neither, which is what the Limits now say.
+
 ## Limits
 
 These are the assumptions the model stops at. Each is a place where the numbers above are wrong in a
 known direction, and each is a candidate for the next improvement.
 
 - The switch is resistive when on and instantaneous when changing state, apart from the linear
-  overlap used for the switching loss. There is no ringing, and the reverse recovery is priced in the
+  overlap used for the switching loss. Ringing is priced in the section above rather than modelled: a
+  step into the loop's inductance against the device's own output capacitance peaks at 15.7 V on a
+  12 V rail with 1 nH and 20.4 V with 10 nH, ringing at 71 to 225 MHz, so a 30 V part keeps 1.5 to 1.9
+  times the peak rather than 2.5 - and none of it moves the efficiency, because a ring is reactive.
+  There is no snubber and no gate-drive slew to trade against it. The reverse recovery is priced in the
   section above rather than traced: `q_rr_c` charges `Q_rr * Vin * fsw` to the input power, 96 mW at
   20 nC on this converter, and the recovery current is not in the waveform. The dead time
   is priced in the section above rather than absent: a gap of 100 ns at 400 kHz costs 0.53 V of

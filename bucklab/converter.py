@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import math
 
+import math
+
 #: switching frequencies a design is usually picked from, Hz
 FREQUENCIES = (100e3, 200e3, 400e3, 800e3)
 
@@ -164,6 +166,58 @@ def core_loss_markdown(rows) -> str:
     for r in rows:
         out.append("| %.1f A | %.3f A | %.4f W | %.4f W | %.2f |" % (
             r["i_out_a"], r["ripple_a"], r["copper_w"], r["core_w"], r["core_over_copper"]))
+    return "\n".join(out)
+
+
+def ringing_peak_factor(damping_ratio: float) -> float:
+    """The first overshoot of a second-order step, as a multiple of the step itself.
+
+    A switch node is an LC: the loop's parasitic inductance against the device's own output
+    capacitance. Turning on is a step into that LC, and the first peak is ``1 + exp(-pi z / sqrt(1 -
+    z^2))`` above the rail - 2.0 at no damping, 1.16 at a tenth of critical, 1.0 by the time the loop
+    is critically damped.
+    """
+    if damping_ratio < 0.0:
+        raise ValueError("a damping ratio is not negative")
+    if damping_ratio >= 1.0:
+        return 1.0
+    return 1.0 + math.exp(-math.pi * damping_ratio / math.sqrt(1.0 - damping_ratio ** 2))
+
+
+def ringing_rows(inductances_nh=(1.0, 2.0, 5.0, 10.0), coss_pf: float = 500.0,
+                 loop_resistance_ohm: float = 1.0, vin_v: float = 12.0,
+                 device_rating_v: float = 30.0) -> list[dict]:
+    """What the switch node's ringing is, and what it costs the device's voltage margin.
+
+    The Limits say there is no ringing: the switch is resistive when on and instantaneous when
+    changing state. A real loop has a few nanohenries in it - a package, a via, a centimetre of
+    copper - and the device has an output capacitance, so the turn-on edge is a step into an LC and
+    the node overshoots the rail. Nothing here changes the efficiency; what it changes is the voltage
+    the switch has to survive, and that is the number a part is chosen on.
+    """
+    if coss_pf <= 0.0 or loop_resistance_ohm < 0.0:
+        raise ValueError("a capacitance is positive and a resistance is not negative")
+    rows = []
+    for l_nh in inductances_nh:
+        l_h = l_nh * 1e-9
+        c_f = coss_pf * 1e-12
+        f_hz = 1.0 / (2.0 * math.pi * math.sqrt(l_h * c_f))
+        zeta = 0.5 * loop_resistance_ohm * math.sqrt(c_f / l_h)
+        factor = ringing_peak_factor(min(zeta, 1.0))
+        peak = vin_v * factor
+        rows.append({"loop_inductance_nh": l_nh, "coss_pf": coss_pf, "ring_hz": f_hz,
+                     "damping_ratio": zeta, "overshoot_factor": factor,
+                     "peak_v": peak, "margin_to_rating": device_rating_v / peak})
+    return rows
+
+
+def ringing_markdown(rows) -> str:
+    out = ["| loop inductance | ring frequency | damping ratio | peak at the switch | against a 30 V part |",
+           "| ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.1f nH | %.1f MHz | %.2f | %.1f V | %.2fx |" % (
+            r["loop_inductance_nh"], r["ring_hz"] / 1e6, r["damping_ratio"], r["peak_v"],
+            r["margin_to_rating"]))
     return "\n".join(out)
 
 

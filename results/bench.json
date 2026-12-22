@@ -284,6 +284,44 @@
       "peak_a": 4.931823887290914
     }
   ],
+  "ringing": [
+    {
+      "loop_inductance_nh": 1.0,
+      "coss_pf": 500.0,
+      "ring_hz": 225079079.0392765,
+      "damping_ratio": 0.3535533905932738,
+      "overshoot_factor": 1.3050100928155428,
+      "peak_v": 15.660121113786513,
+      "margin_to_rating": 1.9156939963631099
+    },
+    {
+      "loop_inductance_nh": 2.0,
+      "coss_pf": 500.0,
+      "ring_hz": 159154943.09189534,
+      "damping_ratio": 0.25,
+      "overshoot_factor": 1.4443442250884888,
+      "peak_v": 17.332130701061864,
+      "margin_to_rating": 1.7308893244246093
+    },
+    {
+      "loop_inductance_nh": 5.0,
+      "coss_pf": 500.0,
+      "ring_hz": 100658424.20897406,
+      "damping_ratio": 0.15811388300841897,
+      "overshoot_factor": 1.6046790656943384,
+      "peak_v": 19.256148788332062,
+      "margin_to_rating": 1.5579439237703643
+    },
+    {
+      "loop_inductance_nh": 10.0,
+      "coss_pf": 500.0,
+      "ring_hz": 71176254.3417177,
+      "damping_ratio": 0.11180339887498948,
+      "overshoot_factor": 1.7022563375389104,
+      "peak_v": 20.427076050466923,
+      "margin_to_rating": 1.4686389733842626
+    }
+  ],
   "esr": [
     {
       "load_a": 0.5,

@@ -316,3 +316,40 @@ def test_the_readme_quotes_the_core_loss_table():
     for line in C.core_loss_markdown(C.core_loss_rows()).splitlines():
         if line.startswith("|"):
             assert line in text, line
+
+
+def test_the_ringing_peak_is_two_vin_undamped_and_nothing_once_critically_damped():
+    from bucklab import converter as C
+    assert abs(C.ringing_peak_factor(0.0) - 2.0) < 1e-12
+    assert C.ringing_peak_factor(1.0) == 1.0
+    assert C.ringing_peak_factor(1.5) == 1.0
+    # and it falls monotonically in between, which is the whole shape of the thing
+    factors = [C.ringing_peak_factor(z) for z in (0.0, 0.1, 0.25, 0.5, 0.9)]
+    assert all(b < a for a, b in zip(factors, factors[1:])), factors
+
+
+def test_the_ring_frequency_is_the_lc_it_says_it_is():
+    from bucklab import converter as C
+    for r in C.ringing_rows(inductances_nh=(1.0, 10.0)):
+        want = 1.0 / (2.0 * 3.141592653589793
+                      * (r["loop_inductance_nh"] * 1e-9 * r["coss_pf"] * 1e-12) ** 0.5)
+        assert abs(r["ring_hz"] - want) / want < 1e-12
+        assert r["peak_v"] > 12.0
+        assert abs(r["margin_to_rating"] - 30.0 / r["peak_v"]) < 1e-12
+
+
+def test_a_longer_loop_rings_slower_and_higher():
+    from bucklab import converter as C
+    rows = C.ringing_rows()
+    for a, b in zip(rows, rows[1:]):
+        assert b["ring_hz"] < a["ring_hz"]
+        assert b["peak_v"] > a["peak_v"]
+
+
+def test_the_readme_quotes_the_ringing_table():
+    import pathlib
+    from bucklab import converter as C
+    text = pathlib.Path(__file__).resolve().parent.parent.joinpath("README.md").read_text()
+    for line in C.ringing_markdown(C.ringing_rows()).splitlines():
+        if line.startswith("|"):
+            assert line in text, line
