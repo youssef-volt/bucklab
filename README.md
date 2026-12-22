@@ -428,7 +428,7 @@ snubber took the same 10 nH ring from 20.4 V to 12.7 V for 6 mW, at any load; a 
 of the node's capacitance for a hundredth of the loss - the slew is the right tool when the load is
 light and the loss budget is dominated by something else, and the wrong one here.
 
-## Limits## Limits
+## Limits
 
 These are the assumptions the model stops at. Each is a place where the numbers above are wrong in a
 known direction, and each is a candidate for the next improvement.
