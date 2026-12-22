@@ -396,6 +396,38 @@ load, so at 50 mA the same snubber is 0.58 points of a converter that is already
 itself to the dead time. That is the trade the Limits said was missing, and it is a trade with a
 number on each side now.
 
+### The gate slew, which is the other way to buy the ring back
+
+The Limits say there is no gate-drive slew to trade against the ring. There is a second way to buy the
+ring back, and it is not the snubber's: the snubber adds capacitance, so its loss is `C V^2 f` and does
+not depend on the load, while a slower edge stops exciting the ring in the first place and its loss is
+the overlap, `V I t f`, which does. `ramp_peak_factor` is the same LC driven by a linear ramp instead of
+a step, exact for an undamped loop, with the damping applied to the excursion - which is the
+approximation in it, and it is exact at zero ramp, where it returns the step's own factor.
+
+<!-- slew:start -->
+| gate slew | ring frequency | peak at the switch | against a 30 V part | switching loss | more than the 20 ns edge |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 (a step) | 71.2 MHz | 20.4 V | 1.47x | 0.000 W | -0.192 W |
+| 5 ns | 71.2 MHz | 18.8 V | 1.60x | 0.048 W | -0.144 W |
+| 10 ns | 71.2 MHz | 15.0 V | 2.00x | 0.096 W | -0.096 W |
+| 20 ns | 71.2 MHz | 13.8 V | 2.17x | 0.192 W | +0.000 W |
+| 40 ns | 71.2 MHz | 12.4 V | 2.41x | 0.384 W | +0.192 W |
+<!-- slew:end -->
+
+The first row is the control: a zero slew is the step the section above prices, 20.4 V at 10 nH, and the
+two tables agree to the last digit. From there the trade is the one a designer expects until it stops
+being: 5 ns of edge takes the peak to 18.8 V for 0.048 W of overlap, 10 ns to 15.0 V for 0.096 W, and
+the 20 ns edge the switching-loss table already assumes is 13.8 V for 0.192 W. The scale is the ring's
+own period, 14 ns at 71.2 MHz: an edge as long as a whole period cancels the overshoot, so past about
+14 ns the margin stops improving per nanosecond while the loss keeps rising linearly.
+
+Against the snubber the slew loses on this converter, and that is the number worth keeping. A 100 pF
+snubber took the same 10 nH ring from 20.4 V to 12.7 V for 6 mW, at any load; a 40 ns edge gets to
+12.4 V for 384 mW at 2 A. The snubber's capacitor is 100 pF against the device's 500, so it is a fifth
+of the node's capacitance for a hundredth of the loss - the slew is the right tool when the load is
+light and the loss budget is dominated by something else, and the wrong one here.
+
 ## Limits## Limits
 
 These are the assumptions the model stops at. Each is a place where the numbers above are wrong in a
@@ -409,7 +441,11 @@ known direction, and each is a candidate for the next improvement.
   A snubber is priced in the section above (`snubber_rows`) rather than absent: 100 pF against the
   device's 500 pF takes the 10 nH ring from 20.4 V to 12.7 V for 6 mW, 0.06 points of efficiency at
   2 A, and 1000 pF reaches the rail for 0.58 points - and the loss is `C_s Vin^2 fsw`, independent of
-  the load. There is still no gate-drive slew to trade against it. The reverse recovery is priced in the
+  the load. A gate-drive slew is priced now as well (`slew_rows`,
+  the section above): 10 ns of edge takes the same 10 nH ring from 20.4 V to 15.0 V for 0.096 W of
+  overlap, and the scale is the ring's own 14 ns period, so past it the margin stops improving while
+  the loss keeps rising. The snubber wins on this converter - 100 pF buys 12.7 V for 6 mW at any load,
+  a 40 ns edge buys 12.4 V for 384 mW at 2 A - so the slew is a light-load tool and not a general one. The reverse recovery is priced in the
   section above rather than traced: `q_rr_c` charges `Q_rr * Vin * fsw` to the input power, 96 mW at
   20 nC on this converter, and the recovery current is not in the waveform. The dead time
   is priced in the section above rather than absent: a gap of 100 ns at 400 kHz costs 0.53 V of

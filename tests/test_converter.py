@@ -375,3 +375,37 @@ def test_a_snubber_takes_the_peak_down_and_the_loss_is_the_charge():
         assert abs(r["snubber_loss_w"] - expected) < 1e-12, r
     # and the first hundred picofarads buy most of the peak, which is the claim the section makes
     assert rows[0]["peak_v"] - rows[1]["peak_v"] > 0.6 * (rows[0]["peak_v"] - rows[-1]["peak_v"])
+
+
+def test_a_zero_slew_is_the_step_the_ringing_section_prices():
+    """The control: a zero gate slew has to return the ring section's own 10 nH peak."""
+    from bucklab import converter as cv
+    rows = cv.slew_rows(slews_s=(0.0,), loop_inductance_nh=10.0)
+    ring = cv.ringing_rows(inductances_nh=(10.0,))[0]
+    assert abs(rows[0]["peak_v"] - ring["peak_v"]) < 1e-9, (rows[0], ring)
+    # and at zero ramp the factor is the step's own, with the same damping the ring section uses
+    assert abs(rows[0]["overshoot_factor"] - (1.0 + 2.718281828459045 ** (
+        -3.141592653589793 * rows[0]["damping_ratio"] / (1 - rows[0]["damping_ratio"] ** 2) ** 0.5))) < 1e-12
+
+
+def test_a_slower_edge_takes_the_peak_down_and_costs_overlap():
+    from bucklab import converter as cv
+    rows = cv.slew_rows()
+    peaks = [r["peak_v"] for r in rows]
+    assert peaks == sorted(peaks, reverse=True), peaks
+    losses = [r["switching_loss_w"] for r in rows]
+    assert losses == sorted(losses), losses
+    # the loss is the overlap, V*I*(tr+tf)*fsw/2, with both edges the same
+    for r in rows:
+        expected = 0.5 * 12.0 * 2.0 * 2.0 * r["slew_s"] * 400.0e3
+        assert abs(r["switching_loss_w"] - expected) < 1e-12, r
+
+
+def test_the_ramp_factor_is_exact_at_a_step_and_falls_to_zero_at_a_period():
+    from bucklab import converter as cv
+    # a step is the unmodified 1 + exp(-pi*z/sqrt(1-z^2))
+    step = cv.ramp_peak_factor(0.3, 71.2e6, 0.0)
+    assert abs(step - (1.0 + 2.718281828459045 ** (-3.141592653589793 * 0.3 / (1 - 0.09) ** 0.5))) < 1e-9
+    # an edge as long as a whole ring period cancels the overshoot entirely
+    period = 1.0 / (71.2e6)
+    assert abs(cv.ramp_peak_factor(0.0, 71.2e6, period) - 1.0) < 0.02

@@ -99,3 +99,8 @@ def test_the_recovery_loss_is_the_charge_times_the_input_voltage_per_cycle():
     assert rows[1]["efficiency_pct"] < rows[0]["efficiency_pct"]
     # the circuit is the same one at every charge, so the diode loss does not move
     assert abs(rows[1]["body_diode_mw"] - rows[0]["body_diode_mw"]) < 1e-9
+
+
+def test_slew_table_matches():
+    from bucklab import converter as cv
+    assert block("slew") == cv.slew_markdown(cv.slew_rows()).strip()

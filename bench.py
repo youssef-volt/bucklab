@@ -541,6 +541,9 @@ __ESR__
 <h2>The step size is not a free parameter</h2>
 __STEPS__
 
+<h2>The gate slew, which buys the ring back a second way</h2>
+__SLEW__
+
 <h2>The waveforms</h2>
 <img alt="inductor current over one switching period, and efficiency against load" src="data:image/png;base64,__PNG__">
 
@@ -555,6 +558,7 @@ voltage %.4f V simulated against %.4f V from the volt-second balance.</p>
                 .replace("__EFF__", md_to_html(md_efficiency(data["efficiency"])))
                 .replace("__ESR__", md_to_html(md_esr(esr)))
                 .replace("__STEPS__", md_to_html(md_steps(data["steps"])))
+                .replace("__SLEW__", md_to_html(cv.slew_markdown(data["slew"])))
                 .replace("__PNG__", png)
                 .replace("%.2f uH", "%.2f uH" % (data["design"]["l_h"] * 1e6))
                 .replace("%.2f uF", "%.2f uF" % (data["design"]["c_f"] * 1e6))
@@ -617,6 +621,9 @@ def main():
     snub = cv.snubber_rows(vin_v=VIN, fsw_hz=FSW, i_out_a=IOUT, v_out_v=VOUT)
     data["snubber"] = snub
     replace_block(README, "snubber", cv.snubber_markdown(snub))
+    slew = cv.slew_rows(vin_v=VIN, fsw_hz=FSW, i_out_a=IOUT)
+    data["slew"] = slew
+    replace_block(README, "slew", cv.slew_markdown(slew))
     replace_block(README, "steps", md_steps(steps))
     replace_block(README, "rectifier", md_rectifier(rect))
     replace_block(README, "saturation", md_saturation(sat))

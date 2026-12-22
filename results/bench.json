@@ -384,6 +384,58 @@
       "efficiency_points": 0.5760000000000001
     }
   ],
+  "slew": [
+    {
+      "slew_s": 0.0,
+      "ring_hz": 71176254.3417177,
+      "damping_ratio": 0.11180339887498948,
+      "peak_v": 20.427076050466923,
+      "overshoot_factor": 1.7022563375389104,
+      "margin_to_rating": 1.4686389733842626,
+      "switching_loss_w": 0.0,
+      "extra_loss_w": -0.19200000000000003
+    },
+    {
+      "slew_s": 5e-09,
+      "ring_hz": 71176254.3417177,
+      "damping_ratio": 0.11180339887498948,
+      "peak_v": 18.777953115440056,
+      "overshoot_factor": 1.5648294262866713,
+      "margin_to_rating": 1.5976182183207543,
+      "switching_loss_w": 0.04800000000000001,
+      "extra_loss_w": -0.14400000000000002
+    },
+    {
+      "slew_s": 1e-08,
+      "ring_hz": 71176254.3417177,
+      "damping_ratio": 0.11180339887498948,
+      "peak_v": 14.965023796638043,
+      "overshoot_factor": 1.2470853163865037,
+      "margin_to_rating": 2.0046743932835995,
+      "switching_loss_w": 0.09600000000000002,
+      "extra_loss_w": -0.09600000000000002
+    },
+    {
+      "slew_s": 2e-08,
+      "ring_hz": 71176254.3417177,
+      "damping_ratio": 0.11180339887498948,
+      "peak_v": 13.830228767714715,
+      "overshoot_factor": 1.1525190639762262,
+      "margin_to_rating": 2.169161515970871,
+      "switching_loss_w": 0.19200000000000003,
+      "extra_loss_w": 0.0
+    },
+    {
+      "slew_s": 4e-08,
+      "ring_hz": 71176254.3417177,
+      "damping_ratio": 0.11180339887498948,
+      "peak_v": 12.435499992234334,
+      "overshoot_factor": 1.0362916660195278,
+      "margin_to_rating": 2.4124482343881843,
+      "switching_loss_w": 0.38400000000000006,
+      "extra_loss_w": 0.19200000000000003
+    }
+  ],
   "esr": [
     {
       "load_a": 0.5,

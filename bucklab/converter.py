@@ -184,6 +184,73 @@ def ringing_peak_factor(damping_ratio: float) -> float:
     return 1.0 + math.exp(-math.pi * damping_ratio / math.sqrt(1.0 - damping_ratio ** 2))
 
 
+def ramp_peak_factor(damping_ratio: float, ring_hz: float, ramp_s: float) -> float:
+    """The first peak of the same LC driven by a linear ramp instead of a step, as a multiple of it.
+
+    A gate driver does not close the switch instantly, and a ramp puts less into the ring than a step.
+    For an undamped LC driven by ``V t/tr`` the node is at ``V(1 - sin(x)/x)`` and the inductor's
+    current is ``(V/(omega C))(1 - cos(x))/x`` at the end of the ramp, with ``x = omega tr``; from
+    there the constant input carries the free response, so the excursion above the rail is
+    ``sqrt((sin x / x)^2 + ((1 - cos x)/x)^2)`` and it falls to zero when the ramp lasts a whole ring
+    period. The damping decays that excursion the way it decays a step's, which is the approximation
+    here: exact at zero ramp, where this returns the step's own ``1 + exp(-pi z/sqrt(1 - z^2))``.
+    """
+    if damping_ratio < 0.0:
+        raise ValueError("a damping ratio is not negative")
+    if ramp_s <= 0.0:
+        return ringing_peak_factor(min(damping_ratio, 1.0))
+    x = 2.0 * math.pi * ring_hz * ramp_s
+    excursion = math.sqrt((math.sin(x) / x) ** 2 + ((1.0 - math.cos(x)) / x) ** 2)
+    if damping_ratio >= 1.0:
+        return 1.0
+    decay = math.exp(-math.pi * damping_ratio / math.sqrt(1.0 - damping_ratio ** 2))
+    return 1.0 + excursion * decay
+
+
+SLEWS_S = (0.0, 5.0e-9, 10.0e-9, 20.0e-9, 40.0e-9)
+
+
+def slew_rows(slews_s=SLEWS_S, loop_inductance_nh: float = 10.0, coss_pf: float = 500.0,
+              loop_resistance_ohm: float = 1.0, vin_v: float = 12.0, i_out_a: float = 2.0,
+              fsw_hz: float = 400.0e3, device_rating_v: float = 30.0,
+              base_rise_s: float = 20.0e-9) -> list[dict]:
+    """The gate slew, which the Limits say there is nothing to trade against the ring.
+
+    A slower edge buys voltage margin and pays for it in overlap loss, and this is that trade on the
+    converter's own numbers: the ring at 10 nH of loop inductance against the slew, the peak, and the
+    extra switching loss the same edge costs against the 20 ns rise the switching-loss table already
+    assumes. A zero slew is the step the section above prices, so the first row is the control.
+    """
+    l_h = loop_inductance_nh * 1e-9
+    c_f = coss_pf * 1e-12
+    ring_hz = 1.0 / (2.0 * math.pi * math.sqrt(l_h * c_f))
+    zeta = 0.5 * loop_resistance_ohm * math.sqrt(c_f / l_h)
+    base_overlap = 0.5 * vin_v * i_out_a * (base_rise_s + base_rise_s) * fsw_hz
+    rows = []
+    for tr in slews_s:
+        factor = ramp_peak_factor(zeta, ring_hz, tr)
+        # the slew is the edge: rise and fall both, so the overlap loss is the same expression the
+        # switching-loss table uses with its own 20 ns assumption
+        overlap = 0.5 * vin_v * i_out_a * (tr + tr) * fsw_hz
+        rows.append({"slew_s": tr, "ring_hz": ring_hz, "damping_ratio": zeta,
+                     "peak_v": vin_v * factor, "overshoot_factor": factor,
+                     "margin_to_rating": device_rating_v / (vin_v * factor),
+                     "switching_loss_w": overlap,
+                     "extra_loss_w": overlap - base_overlap})
+    return rows
+
+
+def slew_markdown(rows) -> str:
+    out = ["| gate slew | ring frequency | peak at the switch | against a 30 V part | switching loss | more than the 20 ns edge |",
+           "| ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %s | %.1f MHz | %.1f V | %.2fx | %.3f W | %+.3f W |" % (
+            "0 (a step)" if r["slew_s"] == 0.0 else "%.0f ns" % (1e9 * r["slew_s"]),
+            r["ring_hz"] / 1e6, r["peak_v"], r["margin_to_rating"],
+            r["switching_loss_w"], r["extra_loss_w"]))
+    return "\n".join(out)
+
+
 def ringing_rows(inductances_nh=(1.0, 2.0, 5.0, 10.0), coss_pf: float = 500.0,
                  loop_resistance_ohm: float = 1.0, vin_v: float = 12.0,
                  device_rating_v: float = 30.0) -> list[dict]:
