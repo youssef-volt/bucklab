@@ -630,8 +630,22 @@ voltage %.4f V simulated against %.4f V from the volt-second balance.</p>
 
 
 def md_to_html(md):
-    """The tables in this README are simple enough that a dozen lines are a full parser."""
+    """The tables in this README are simple enough that a dozen lines are a full parser.
+
+    A block can carry a paragraph under its table - the ripple section does - and every line after
+    the first is not a row: only the lines that start with a pipe are, and the rest is prose that goes
+    under the table as a paragraph. The first version of this took every non-empty line as a row,
+    which rendered the prose one table cell per line, and had been doing it to the ESR table since
+    that table gained a paragraph.
+    """
     out, rows = [], [line for line in md.strip().splitlines() if line.strip()]
+    table_rows = []
+    for line in rows:
+        if not line.startswith("|"):
+            break
+        table_rows.append(line)
+    prose = [line.strip() for line in rows[len(table_rows):]]
+    rows = table_rows
     head = rows[0]
     body = rows[2:]
     out.append("<table><thead><tr>")
@@ -644,6 +658,8 @@ def md_to_html(md):
             out.append("<td>%s</td>" % cell.strip())
         out.append("</tr>")
     out.append("</tbody></table>")
+    if prose:
+        out.append("<p>%s</p>" % " ".join(prose))
     return "".join(out)
 
 
