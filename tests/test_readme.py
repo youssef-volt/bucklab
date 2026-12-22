@@ -104,3 +104,11 @@ def test_the_recovery_loss_is_the_charge_times_the_input_voltage_per_cycle():
 def test_slew_table_matches():
     from bucklab import converter as cv
     assert block("slew") == cv.slew_markdown(cv.slew_rows()).strip()
+
+
+def test_ripple_window_table_matches():
+    rows = bench.ripple_window_rows()
+    assert block("ripple_window") == bench.ripple_window_markdown(rows).strip()
+    # the claim the section makes: the current ripple is converged, the voltage ripple is not
+    assert max(r["di_over_closed"] for r in rows) - min(r["di_over_closed"] for r in rows) < 0.02
+    assert max(r["dv_over_closed"] for r in rows) - min(r["dv_over_closed"] for r in rows) > 0.5

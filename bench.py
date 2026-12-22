@@ -70,6 +70,62 @@ def closed_vs_sim(steps_per_period=1000):
     }
 
 
+#: measurement windows the ripple table walks, in periods
+RIPPLE_WINDOWS = (5, 10, 20, 40, 80, 160, 320)
+
+
+def ripple_window_rows(windows=RIPPLE_WINDOWS, settle_periods=2000):
+    """The output ripple over a window, against the sizing formula, which has no window.
+
+    The Limits say the simulation's ripple "includes the tank's residual ring, which the sizing
+    formula has no term for", and that the design number and the simulation number "are quoted apart
+    rather than reconciled". This is the reconciliation, and it comes out against the simulation: the
+    current ripple is converged to a fraction of a percent whatever window is taken, because it is
+    driven by the switch, while the voltage ripple is the peak-to-peak over the window and the tank's
+    undamped ring sets which part of the beat that window catches. The formula is the number that
+    means something; the simulation's ripple needs its window quoted with it or it is not a number.
+    """
+    d = design()
+    duty = cv.duty(VIN, VOUT, vf_v=VF, rds_on_ohm=RDS_ON, i_out_a=IOUT, dcr_ohm=DCR)
+    di_closed = cv.ripple_current_a(VIN, VOUT, d["l_h"], FSW)
+    dv_closed = cv.ripple_voltage_v(di_closed, d["c_f"], FSW)
+    rows = []
+    for mp in windows:
+        r = sim.run(VIN, duty, d["l_h"], d["c_f"], FSW, IOUT, rds_on_ohm=RDS_ON, dcr_ohm=DCR,
+                    vf_v=VF, settle_periods=settle_periods, measure_periods=mp)
+        rows.append({"periods": mp, "dv_sim_v": r["vout_ripple_v"], "di_sim_a": r["il_ripple_a"],
+                     "dv_closed_v": dv_closed, "di_closed_a": di_closed,
+                     "dv_over_closed": r["vout_ripple_v"] / dv_closed,
+                     "di_over_closed": r["il_ripple_a"] / di_closed})
+    return rows
+
+
+def ripple_window_markdown(rows) -> str:
+    import textwrap
+    out = ["| window, periods | output ripple, simulated | the formula | simulated over formula |"
+           " current ripple, simulated | the formula |",
+           "| ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %d | %.2f mV | %.2f mV | %.2f | %.4f A | %.4f A |" % (
+            r["periods"], 1000.0 * r["dv_sim_v"], 1000.0 * r["dv_closed_v"], r["dv_over_closed"],
+            r["di_sim_a"], r["di_closed_a"]))
+    out.append("")
+    lo = min(rows, key=lambda r: r["dv_over_closed"])
+    hi = max(rows, key=lambda r: r["dv_over_closed"])
+    out.append(textwrap.fill(
+        "The current ripple is the same number in every row - %.4f A against the formula's %.4f, "
+        "whatever window is taken - because it is driven by the switch and settles inside one period. "
+        "The voltage ripple is not: the same converter, the same design, and the peak-to-peak over the "
+        "window runs from %.2f mV to %.2f mV depending only on how many periods are averaged, which is "
+        "the tank's undamped ring deciding which part of its beat the window catches. The formula says "
+        "%.2f mV. So the design number is the formula, the simulated ripple is a measurement that has "
+        "to be quoted with its window, and the difference between them is not an error in either: it "
+        "is a ring that the sizing formula does not model and the simulation does." % (
+            rows[0]["di_sim_a"], rows[0]["di_closed_a"], 1000.0 * lo["dv_sim_v"],
+            1000.0 * hi["dv_sim_v"], 1000.0 * rows[0]["dv_closed_v"]), width=92))
+    return "\n".join(out)
+
+
 def efficiency_sweep(loads=(0.1, 0.2, 0.5, 1.0, 2.0, 3.0), steps_per_period=1000):
     """Efficiency against load, with the conduction and switching losses that cause it."""
     d = design()
@@ -544,6 +600,9 @@ __STEPS__
 <h2>The gate slew, which buys the ring back a second way</h2>
 __SLEW__
 
+<h2>The ripple the simulation reports, which is a window and not a number</h2>
+__RIPPLE_WINDOW__
+
 <h2>The waveforms</h2>
 <img alt="inductor current over one switching period, and efficiency against load" src="data:image/png;base64,__PNG__">
 
@@ -559,6 +618,7 @@ voltage %.4f V simulated against %.4f V from the volt-second balance.</p>
                 .replace("__ESR__", md_to_html(md_esr(esr)))
                 .replace("__STEPS__", md_to_html(md_steps(data["steps"])))
                 .replace("__SLEW__", md_to_html(cv.slew_markdown(data["slew"])))
+                .replace("__RIPPLE_WINDOW__", md_to_html(ripple_window_markdown(data["ripple_window"])))
                 .replace("__PNG__", png)
                 .replace("%.2f uH", "%.2f uH" % (data["design"]["l_h"] * 1e6))
                 .replace("%.2f uF", "%.2f uF" % (data["design"]["c_f"] * 1e6))
@@ -634,6 +694,9 @@ def main():
     data["dead_time"] = dead
     replace_block(README, "dead_time", md_dead_time(dead))
     replace_block(README, "rectifier_res", md_rectifier_resolution(rect_res))
+    ripple_w = ripple_window_rows()
+    data["ripple_window"] = ripple_w
+    replace_block(README, "ripple_window", ripple_window_markdown(ripple_w))
     # the results file is written last, after every section it is supposed to contain has been
     # computed: it used to be written before the ESR and dead-time tables existed, so the committed
     # bench.json was missing both of them and a reader comparing it with the README found two tables

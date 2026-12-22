@@ -490,6 +490,50 @@ known direction, and each is a candidate for the next improvement.
   the formula; the simulation's ripple is what an undamped open loop does, and the two are quoted
   apart rather than reconciled.
 
+## The ripple the simulation reports, which is a window and not a number
+
+The Limits end the list with a pair of numbers that were never reconciled: the simulation's output
+ripple "includes the tank's residual ring, which the sizing formula has no term for", so "the design
+number is the formula; the simulation's ripple is what an undamped open loop does, and the two are
+quoted apart rather than reconciled".
+
+Reconciling them comes out against the simulation. The current ripple is driven by the switch and
+settles inside one period, so it is the same number whatever window is taken; the voltage ripple is a
+peak-to-peak over a window, and the tank's undamped ring decides which part of its beat the window
+catches. The same design, the same converter, only the number of periods averaged changes.
+
+```bash
+python3 -c "import bench; print(bench.ripple_window_markdown(bench.ripple_window_rows()))"
+```
+```
+<!-- ripple_window:start -->
+| window, periods | output ripple, simulated | the formula | simulated over formula | current ripple, simulated | the formula |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 9.83 mV | 10.00 mV | 0.98 | 0.6274 A | 0.6000 A |
+| 10 | 15.13 mV | 10.00 mV | 1.51 | 0.6264 A | 0.6000 A |
+| 20 | 25.18 mV | 10.00 mV | 2.52 | 0.6290 A | 0.6000 A |
+| 40 | 10.20 mV | 10.00 mV | 1.02 | 0.6276 A | 0.6000 A |
+| 80 | 10.01 mV | 10.00 mV | 1.00 | 0.6273 A | 0.6000 A |
+| 160 | 13.06 mV | 10.00 mV | 1.31 | 0.6267 A | 0.6000 A |
+| 320 | 19.38 mV | 10.00 mV | 1.94 | 0.6260 A | 0.6000 A |
+
+The current ripple is the same number in every row - 0.6274 A against the formula's 0.6000,
+whatever window is taken - because it is driven by the switch and settles inside one period.
+The voltage ripple is not: the same converter, the same design, and the peak-to-peak over
+the window runs from 9.83 mV to 25.18 mV depending only on how many periods are averaged,
+which is the tank's undamped ring deciding which part of its beat the window catches. The
+formula says 10.00 mV. So the design number is the formula, the simulated ripple is a
+measurement that has to be quoted with its window, and the difference between them is not an
+error in either: it is a ring that the sizing formula does not model and the simulation
+does.
+<!-- ripple_window:end -->
+```
+
+So the design number is the formula, the simulated ripple is a measurement that has to be quoted with
+its window, and the gap between them is not an error in either: it is a ring the sizing formula does
+not model and the simulation does. Quoting the simulated ripple to two significant figures without
+saying what window it came from, which is what this file did, is a number with no claim behind it.
+
 ## The core loss the efficiency table does not have
 
 The Limits say core loss is absent and that the efficiency table is therefore optimistic above the
