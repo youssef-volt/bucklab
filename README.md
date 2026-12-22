@@ -366,7 +366,37 @@ ring lives, which is above the converter's own 400 kHz by two and a half decades
 the control loop sees, it is something the layout and the EMI filter see. A snubber or a slower gate
 drive trades efficiency for it, and this model has neither, which is what the Limits now say.
 
-## Limits
+### A snubber, and what the ring costs to buy back
+
+The section above ends by saying a snubber or a slower gate drive trades efficiency for the ring and
+this model has neither. The snubber is the cheap one to price: a capacitance across the switch node in
+series with a resistance, so it adds to the device's own capacitance and the resistance damps what is
+left. The resistance is chosen by the rule a designer actually uses, `R = sqrt(L / C_oss)`, the
+impedance of the bare ring, and the capacitance is then swept against it.
+
+<!-- snubber:start -->
+| snubber capacitance | snubber resistance | damping ratio | peak at the switch | against a 30 V part | snubber loss | efficiency, at 2 A |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 pF | 4.5 ohm | 0.11 | 20.4 V | 1.47x | 0 mW | -0.00 points |
+| 100 pF | 4.5 ohm | 0.67 | 12.7 V | 2.36x | 6 mW | -0.06 points |
+| 220 pF | 4.5 ohm | 0.73 | 12.4 V | 2.42x | 13 mW | -0.13 points |
+| 470 pF | 4.5 ohm | 0.85 | 12.1 V | 2.49x | 27 mW | -0.27 points |
+| 1000 pF | 4.5 ohm | 1.06 | 12.0 V | 2.50x | 58 mW | -0.58 points |
+<!-- snubber:end -->
+
+The trade is steep at the bottom and flat at the top. A hundred picofarads - a fifth of the device's
+own output capacitance - takes the peak from 20.4 V to 12.7 V, which is 6% over the rail instead of
+70%, and it costs 6 mW: 0.06 points of efficiency at 2 A. A thousand picofarads reaches the rail
+exactly and costs 58 mW, 0.58 points, ten times the loss for the last 0.7 V. So the first hundred
+picofarads buy most of the margin, and the reason is that the damping ratio is already 0.67 there -
+past about that point the peak factor has nothing left to give.
+
+The loss is the part a conduction-loss budget does not contain: `C_s Vin^2 fsw` is independent of the
+load, so at 50 mA the same snubber is 0.58 points of a converter that is already losing a third of
+itself to the dead time. That is the trade the Limits said was missing, and it is a trade with a
+number on each side now.
+
+## Limits## Limits
 
 These are the assumptions the model stops at. Each is a place where the numbers above are wrong in a
 known direction, and each is a candidate for the next improvement.
@@ -376,7 +406,10 @@ known direction, and each is a candidate for the next improvement.
   step into the loop's inductance against the device's own output capacitance peaks at 15.7 V on a
   12 V rail with 1 nH and 20.4 V with 10 nH, ringing at 71 to 225 MHz, so a 30 V part keeps 1.5 to 1.9
   times the peak rather than 2.5 - and none of it moves the efficiency, because a ring is reactive.
-  There is no snubber and no gate-drive slew to trade against it. The reverse recovery is priced in the
+  A snubber is priced in the section above (`snubber_rows`) rather than absent: 100 pF against the
+  device's 500 pF takes the 10 nH ring from 20.4 V to 12.7 V for 6 mW, 0.06 points of efficiency at
+  2 A, and 1000 pF reaches the rail for 0.58 points - and the loss is `C_s Vin^2 fsw`, independent of
+  the load. There is still no gate-drive slew to trade against it. The reverse recovery is priced in the
   section above rather than traced: `q_rr_c` charges `Q_rr * Vin * fsw` to the input power, 96 mW at
   20 nC on this converter, and the recovery current is not in the waveform. The dead time
   is priced in the section above rather than absent: a gap of 100 ns at 400 kHz costs 0.53 V of

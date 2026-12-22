@@ -353,3 +353,25 @@ def test_the_readme_quotes_the_ringing_table():
     for line in C.ringing_markdown(C.ringing_rows()).splitlines():
         if line.startswith("|"):
             assert line in text, line
+
+
+def test_a_zero_picofarad_snubber_is_the_bare_ring():
+    """The control: with no snubber the row has to be the ring section's own number."""
+    from bucklab import converter as cv
+    bare = cv.snubber_rows(caps_pf=(0.0,), loop_inductance_nh=10.0)[0]
+    ring = cv.ringing_rows(inductances_nh=(10.0,))[0]
+    assert abs(bare["peak_v"] - ring["peak_v"]) < 1e-9, (bare, ring)
+    assert abs(bare["damping_ratio"] - ring["damping_ratio"]) < 1e-12
+
+
+def test_a_snubber_takes_the_peak_down_and_the_loss_is_the_charge():
+    from bucklab import converter as cv
+    rows = cv.snubber_rows()
+    peaks = [r["peak_v"] for r in rows]
+    assert peaks == sorted(peaks, reverse=True), peaks
+    # the loss is the snubber capacitance charged to the rail every cycle, and nothing else
+    for r in rows[1:]:
+        expected = r["snubber_pf"] * 1e-12 * 12.0 ** 2 * 400.0e3
+        assert abs(r["snubber_loss_w"] - expected) < 1e-12, r
+    # and the first hundred picofarads buy most of the peak, which is the claim the section makes
+    assert rows[0]["peak_v"] - rows[1]["peak_v"] > 0.6 * (rows[0]["peak_v"] - rows[-1]["peak_v"])

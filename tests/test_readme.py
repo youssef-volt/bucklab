@@ -21,6 +21,15 @@ def block(name):
     return src[src.index(start) + len(start):src.index(end)].strip()
 
 
+def test_snubber_table_matches():
+    from bucklab import converter as cv
+    text = (ROOT / "README.md").read_text()
+    rows = cv.snubber_rows(vin_v=bench.VIN, fsw_hz=bench.FSW, i_out_a=bench.IOUT,
+                           v_out_v=bench.VOUT)
+    for line in cv.snubber_markdown(rows).splitlines():
+        assert line in text, line
+
+
 def test_design_table_matches():
     assert block("design") == bench.md_design(bench.design_table()).strip()
 

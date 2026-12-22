@@ -322,6 +322,68 @@
       "margin_to_rating": 1.4686389733842626
     }
   ],
+  "snubber": [
+    {
+      "snubber_pf": 0.0,
+      "snubber_ohm": 4.47213595499958,
+      "c_total_pf": 5.000000000000001e-07,
+      "ring_hz": 71176254.3417177,
+      "damping_ratio": 0.11180339887498948,
+      "overshoot_factor": 1.7022563375389104,
+      "peak_v": 20.427076050466923,
+      "margin_to_rating": 1.4686389733842626,
+      "snubber_loss_w": 0.0,
+      "efficiency_points": 0.0
+    },
+    {
+      "snubber_pf": 100.0,
+      "snubber_ohm": 4.47213595499958,
+      "c_total_pf": 6e-07,
+      "ring_hz": 64974733.43613967,
+      "damping_ratio": 0.6701970446443251,
+      "overshoot_factor": 1.0586081282161035,
+      "peak_v": 12.703297538593242,
+      "margin_to_rating": 2.3615915402169025,
+      "snubber_loss_w": 0.00576,
+      "efficiency_points": 0.057600000000000005
+    },
+    {
+      "snubber_pf": 220.0,
+      "snubber_ohm": 4.47213595499958,
+      "c_total_pf": 7.2e-07,
+      "ring_hz": 59313545.28476475,
+      "damping_ratio": 0.7341640786499875,
+      "overshoot_factor": 1.0334747100308448,
+      "peak_v": 12.401696520370137,
+      "margin_to_rating": 2.419023877154561,
+      "snubber_loss_w": 0.012672000000000001,
+      "efficiency_points": 0.12672
+    },
+    {
+      "snubber_pf": 470.0,
+      "snubber_ohm": 4.47213595499958,
+      "c_total_pf": 9.700000000000002e-07,
+      "ring_hz": 51101572.50448743,
+      "damping_ratio": 0.8521435288831803,
+      "overshoot_factor": 1.0060017703726527,
+      "peak_v": 12.072021244471832,
+      "margin_to_rating": 2.485085089933715,
+      "snubber_loss_w": 0.027072000000000002,
+      "efficiency_points": 0.27072
+    },
+    {
+      "snubber_pf": 1000.0,
+      "snubber_ohm": 4.47213595499958,
+      "c_total_pf": 1.5000000000000002e-06,
+      "ring_hz": 41093629.60409998,
+      "damping_ratio": 1.0596745710948097,
+      "overshoot_factor": 1.0,
+      "peak_v": 12.0,
+      "margin_to_rating": 2.5,
+      "snubber_loss_w": 0.057600000000000005,
+      "efficiency_points": 0.5760000000000001
+    }
+  ],
   "esr": [
     {
       "load_a": 0.5,

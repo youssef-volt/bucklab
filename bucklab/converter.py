@@ -221,6 +221,58 @@ def ringing_markdown(rows) -> str:
     return "\n".join(out)
 
 
+def snubber_rows(caps_pf=(0.0, 100.0, 220.0, 470.0, 1000.0), loop_inductance_nh: float = 10.0,
+                 coss_pf: float = 500.0, loop_resistance_ohm: float = 1.0, vin_v: float = 12.0,
+                 fsw_hz: float = 400.0e3, i_out_a: float = 2.0, v_out_v: float = 5.0,
+                 device_rating_v: float = 30.0) -> list[dict]:
+    """What an RC snubber buys against the ring, and what it costs in efficiency.
+
+    The Limits say there is no snubber and no gate-drive slew to trade against the ring. The snubber
+    is the cheap one to price: a capacitance across the switch node in series with a resistance. The
+    capacitance adds to the device's own, so the loop rings slower and lower, and the resistance damps
+    it - chosen here by the usual rule, ``R = sqrt(L / C_oss)``, the impedance of the bare ring, which
+    is what a designer picks before they know how much capacitance they will end up with.
+
+    It is not free. The snubber capacitor charges to the rail and dumps that charge through its own
+    resistance every cycle, so it burns ``C_s Vin^2 fsw`` watts whatever the converter is doing - a
+    loss that is proportional to the switching frequency and independent of the load, which is the
+    opposite of the conduction losses it is being traded against.
+    """
+    l_h = loop_inductance_nh * 1e-9
+    c_oss = coss_pf * 1e-12
+    r_snub = math.sqrt(l_h / c_oss)
+    p_out = v_out_v * i_out_a
+    rows = []
+    for c_pf in caps_pf:
+        c_s = c_pf * 1e-12
+        c_tot = c_oss + c_s
+        f_hz = 1.0 / (2.0 * math.pi * math.sqrt(l_h * c_tot))
+        # the snubber's own resistance only damps the loop when there is a capacitance in series
+        # with it: at zero the row has to be the bare ring the section above already prints
+        r_damp = loop_resistance_ohm + (r_snub if c_s > 0.0 else 0.0)
+        zeta = 0.5 * r_damp * math.sqrt(c_tot / l_h)
+        factor = ringing_peak_factor(min(zeta, 1.0))
+        peak = vin_v * factor
+        loss_w = c_s * vin_v * vin_v * fsw_hz
+        rows.append({"snubber_pf": c_pf, "snubber_ohm": r_snub, "c_total_pf": 1000.0 * c_tot,
+                     "ring_hz": f_hz, "damping_ratio": zeta, "overshoot_factor": factor,
+                     "peak_v": peak, "margin_to_rating": device_rating_v / peak,
+                     "snubber_loss_w": loss_w,
+                     "efficiency_points": 100.0 * loss_w / p_out})
+    return rows
+
+
+def snubber_markdown(rows) -> str:
+    out = ["| snubber capacitance | snubber resistance | damping ratio | peak at the switch |"
+           " against a 30 V part | snubber loss | efficiency, at 2 A |",
+           "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.0f pF | %.1f ohm | %.2f | %.1f V | %.2fx | %.0f mW | -%.2f points |" % (
+            r["snubber_pf"], r["snubber_ohm"], r["damping_ratio"], r["peak_v"],
+            r["margin_to_rating"], 1000.0 * r["snubber_loss_w"], r["efficiency_points"]))
+    return "\n".join(out)
+
+
 def rectifier_loss_w(i_out_a: float, duty_v: float, rds_on_ohm: float, rds_ls_ohm: float,
                      dcr_ohm: float, ripple_a: float) -> float:
     """Conduction loss with a synchronous rectifier, W: the low side is a resistance, not a drop.

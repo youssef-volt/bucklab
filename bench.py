@@ -614,6 +614,9 @@ def main():
     ring = cv.ringing_rows(vin_v=VIN)
     data["ringing"] = ring
     replace_block(README, "ringing", cv.ringing_markdown(ring))
+    snub = cv.snubber_rows(vin_v=VIN, fsw_hz=FSW, i_out_a=IOUT, v_out_v=VOUT)
+    data["snubber"] = snub
+    replace_block(README, "snubber", cv.snubber_markdown(snub))
     replace_block(README, "steps", md_steps(steps))
     replace_block(README, "rectifier", md_rectifier(rect))
     replace_block(README, "saturation", md_saturation(sat))
