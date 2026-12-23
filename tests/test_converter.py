@@ -409,3 +409,4 @@ def test_the_ramp_factor_is_exact_at_a_step_and_falls_to_zero_at_a_period():
     # an edge as long as a whole ring period cancels the overshoot entirely
     period = 1.0 / (71.2e6)
     assert abs(cv.ramp_peak_factor(0.0, 71.2e6, period) - 1.0) < 0.02
+

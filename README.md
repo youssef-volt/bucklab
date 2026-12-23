@@ -476,7 +476,12 @@ known direction, and each is a candidate for the next improvement.
   section below, and the answer is that it is not a correction: with a ferrite Steinmetz fit on a
   small core it is 0.35 W against 0.115 W of copper at 2 A, so the efficiency table is optimistic by a
   factor rather than by a point - and the three coefficients are assumed, so what the number says is
-  what the missing term is capable of. The capacitance's own loss is still absent.
+  what the missing term is capable of. The capacitance's own loss is priced in the section above (`input_cap_rows`): the input capacitor
+  carries the difference between the pulsed switch current and the supply's mean, so its RMS is
+  `Iout sqrt(D (1 - D))` - 0.99 A at 2 A and this duty - and its ESR turns that into 9.7 mW at a
+  ceramic's 10 mOhm and 48.7 mW at an electrolytic's 50, which is 0.10 and 0.49 points of the
+  efficiency the tables quote. Small, but it is a loss the supply does not see and the efficiency
+  column does not charge.
 - The feedback loop is not modelled. The duty is fixed open loop, so the output voltage sags with
   load exactly as the drops say it should, and there is no compensation to hide it.
 - Efficiency is computed from the input current the switch actually draws, not from an input filter,
@@ -489,6 +494,47 @@ known direction, and each is a candidate for the next improvement.
   formula has no term for and which the step table shows is not fully converged. The design number is
   the formula; the simulation's ripple is what an undamped open loop does, and the two are quoted
   apart rather than reconciled.
+
+## The input capacitor's loss, which the efficiency column does not charge
+
+The Limits say the efficiency is computed from the input current the switch actually draws, so it
+"excludes the input capacitor's ripple current and any loss ahead of it", and that the capacitance's
+own loss is absent. Both are one omission with a closed form. The input capacitor supplies the
+difference between the switch's pulsed current and the supply's mean, so the RMS it carries is
+`Iout sqrt(D (1 - D))`: largest at half duty, zero at the ends of the range, and linear in the load.
+Its ESR turns that into heat, and the efficiency column does not see a watt of it.
+
+```bash
+python3 -c "import bench; print(bench.input_cap_markdown(bench.input_cap_rows()))"
+```
+```
+| load | duty | input capacitor RMS | its ESR | loss in that ESR | points of efficiency |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.5 A | 0.418 | 0.247 A | 10 mOhm | 0.6 mW | 0.02 |
+| 0.5 A | 0.418 | 0.247 A | 50 mOhm | 3.0 mW | 0.12 |
+| 1.0 A | 0.419 | 0.493 A | 10 mOhm | 2.4 mW | 0.05 |
+| 1.0 A | 0.419 | 0.493 A | 50 mOhm | 12.2 mW | 0.24 |
+| 2.0 A | 0.421 | 0.987 A | 10 mOhm | 9.7 mW | 0.10 |
+| 2.0 A | 0.421 | 0.987 A | 50 mOhm | 48.7 mW | 0.49 |
+| 3.0 A | 0.423 | 1.482 A | 10 mOhm | 22.0 mW | 0.15 |
+| 3.0 A | 0.423 | 1.482 A | 50 mOhm | 109.8 mW | 0.73 |
+```
+
+The answer is that the omission is real and small, and the two halves of it have different sizes. A
+ceramic's 10 mOhm costs a tenth of a point of efficiency at 2 A and a seventh at 3 A; an
+electrolytic's 50 mOhm costs half a point and three quarters. Against the converter's own losses - the
+0.115 W of copper the tables compute and the 0.35 W the core section prices - the ceramic is 2.0% of
+the total and the electrolytic 9.5%, which is the same ordering the ESR section found on the output
+side and for the same reason: the resistance, not the capacitance.
+
+The duty factor is worth carrying away as well. This converter runs at a 0.42 duty, close to the
+`sqrt(D (1 - D))` maximum of 0.5, so the number here is about as large as this shape gets: a 12 V to
+1.2 V rail at the same load has a duty of 0.103, so its input capacitor carries 0.304 of the load
+against 0.494 here - four tenths less - and the loss follows as the square of that. That is a property of the conversion ratio and not of the part.
+
+What is still outside it: the capacitor's own dielectric loss, which at 400 kHz on a ceramic is a loss
+tangent of a couple of per cent against a ripple of tens of millivolts - microwatts, not milliwatts -
+and the capacitor's self-heating, which needs a thermal resistance nobody here measures.
 
 ## The ripple the simulation reports, which is a window and not a number
 

@@ -5,6 +5,7 @@ honest between regenerations.
 """
 
 import base64
+import math
 import pathlib
 import re
 
@@ -112,3 +113,30 @@ def test_ripple_window_table_matches():
     # the claim the section makes: the current ripple is converged, the voltage ripple is not
     assert max(r["di_over_closed"] for r in rows) - min(r["di_over_closed"] for r in rows) < 0.02
     assert max(r["dv_over_closed"] for r in rows) - min(r["dv_over_closed"] for r in rows) > 0.5
+
+
+def test_the_input_capacitor_carries_the_switch_current_not_the_load():
+    """The RMS is Iout sqrt(D (1 - D)): zero at the ends of the duty range, largest at half."""
+    rows = bench.input_cap_rows(loads=(2.0,), esrs=(0.010,))
+    r = rows[0]
+    d = r["duty"]
+    assert abs(r["i_rms_a"] - 2.0 * math.sqrt(d * (1.0 - d))) < 1e-12
+    # and the closed form's own ends: a duty of zero or one carries nothing
+    assert 2.0 * math.sqrt(0.0 * 1.0) == 0.0 and 2.0 * math.sqrt(1.0 * 0.0) == 0.0
+    # it is largest at half duty, which this converter's 0.42 is close to
+    assert 2.0 * math.sqrt(0.5 * 0.5) > r["i_rms_a"]
+
+
+def test_the_capacitor_loss_is_the_esr_and_the_square_of_that_current():
+    rows = bench.input_cap_rows(loads=(0.5, 2.0), esrs=(0.010, 0.050))
+    for r in rows:
+        assert abs(r["loss_w"] - r["i_rms_a"] ** 2 * r["esr_ohm"]) < 1e-15, r
+    # the control: no ESR, no loss, and the efficiency column is exactly what it was
+    zero = bench.input_cap_rows(loads=(2.0,), esrs=(0.0,))[0]
+    assert zero["loss_w"] == 0.0 and zero["efficiency_cost_points"] == 0.0
+
+
+def test_the_readme_quotes_the_input_capacitor_table():
+    for line in bench.input_cap_markdown(bench.input_cap_rows()).splitlines():
+        if line.startswith("|"):
+            assert line in README.read_text(), line

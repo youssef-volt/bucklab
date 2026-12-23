@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import pathlib
 
 import matplotlib
@@ -730,3 +731,47 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+#: input-capacitor ESRs to price, ohm. 10 mOhm is a 10 uF 1210 ceramic, 50 mOhm an electrolytic or a
+#: small package with a long path.
+CAP_ESRS = (0.010, 0.050)
+
+
+def input_cap_rows(loads=(0.5, 1.0, 2.0, 3.0), esrs=CAP_ESRS, vin_v=VIN, vout_v=VOUT,
+                   fsw_hz=FSW, design_kw=None) -> list[dict]:
+    """The input capacitor's ripple current and what its ESR does with it, which the efficiency excludes.
+
+    The Limits say efficiency is computed from the input current the switch actually draws, so it
+    "excludes the input capacitor's ripple current and any loss ahead of it", and that the
+    capacitance's own loss is still absent. Both are the same omission and it has a closed form: the
+    input capacitor carries the difference between the switch's pulsed current and the supply's mean,
+    so its RMS is ``Iout sqrt(D (1 - D))`` - zero at the ends of the duty range and largest at half -
+    and the loss in its ESR is that squared times the resistance. It is not in any efficiency number
+    here, and it is a loss the supply does not see.
+
+    The design's own capacitance and the ripple do not enter it: this is a current the switch draws,
+    not a voltage the capacitor holds, which is why the row is flat in the load's other parameters and
+    follows ``sqrt(D (1 - D))``.
+    """
+    kw = design_kw or design(fsw_hz=fsw_hz)
+    rows = []
+    for load in loads:
+        d = cv.duty(vin_v, vout_v, i_out_a=load, rds_on_ohm=RDS_ON, dcr_ohm=DCR)
+        i_rms = load * math.sqrt(max(0.0, d * (1.0 - d)))
+        for esr in esrs:
+            loss = i_rms * i_rms * esr
+            rows.append({"load_a": load, "duty": d, "i_rms_a": i_rms, "esr_ohm": esr,
+                         "loss_w": loss,
+                         "efficiency_cost_points": 100.0 * loss / (vout_v * load) if load else None})
+    return rows
+
+
+def input_cap_markdown(rows) -> str:
+    lines = ["| load | duty | input capacitor RMS | its ESR | loss in that ESR | points of efficiency |",
+             "| ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        lines.append("| %.1f A | %.3f | %.3f A | %.0f mOhm | %.1f mW | %.2f |" % (
+            r["load_a"], r["duty"], r["i_rms_a"], 1000.0 * r["esr_ohm"], 1000.0 * r["loss_w"],
+            r["efficiency_cost_points"]))
+    return "\n".join(lines)
