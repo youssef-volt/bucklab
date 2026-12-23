@@ -494,8 +494,12 @@ known direction, and each is a candidate for the next improvement.
   below says why that was the wrong pair to compare: the spread is the integrator's own step between
   settling at 400 steps per period and measuring at 1000, which moves the duty by 0.0010 and rings the
   tank - 9.83 to 25.18 mV against the formula's 10.00, and 10.42 to 10.52 mV when both phases share a
-  grid. One grid for both phases is the fix and it is not in yet. What is still absent is the
-  converter's own ring, which the sizing formula has no term for and which no number here measures.
+  grid. One grid for both phases is the fix and it is not in yet. The converter's own ring is
+  priced now (`ring_rows`, the section above): 10.5 kHz, which is 37.9 switching periods per cycle,
+  with Q set by the load - 6.21 at 1 A, 3.11 at 2 A, 1.55 at 4 A - so it outlives every window in
+  this file but the longest, and a 20-period peak-to-peak is a fraction of a ring rather than a
+  ripple. What is still absent is the ring's amplitude in the waveform, which is what a trace would
+  have to resolve to measure it.
 
 ## The input capacitor's loss, which the efficiency column does not charge
 
@@ -625,6 +629,49 @@ not in yet: settling at the measuring step multiplies the settle time of every t
 2.5, so it is a change to make deliberately rather than in passing. Until then the number to trust is
 the matched-grid column here, and every table that quotes `vout_ripple_v`, `vout_mean_v` or an
 efficiency carries the ring at the size this table shows.
+
+## The converter's own ring, which is 38 switching periods long and outlives every window here
+
+The Limits end the ripple entry by saying the tank's ring "is real and nothing here measures it". It
+can be priced without a trace, because the trace cannot resolve it: the tank is L against C with the
+load across it, so the ring sits at `1 / (2 pi sqrt(L C))` = 10.5 kHz, which is 37.9 switching periods
+per cycle, and its damping is the load resistance against the tank's impedance, `Q = R sqrt(C / L)`.
+
+```bash
+python3 -c "import bench; print(bench.ring_markdown(bench.ring_rows()))"
+```
+```
+| load | Q of the tank | ring period, in switching periods | window, switching periods | ring periods in that window | of the ring's amplitude left at its end |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1.0 A | 6.21 | 37.9 | 1 | 0.03 | 0.99 |
+| 1.0 A | 6.21 | 37.9 | 5 | 0.13 | 0.94 |
+| 1.0 A | 6.21 | 37.9 | 20 | 0.53 | 0.77 |
+| 1.0 A | 6.21 | 37.9 | 80 | 2.11 | 0.34 |
+| 1.0 A | 6.21 | 37.9 | 320 | 8.43 | 0.01 |
+| 2.0 A | 3.11 | 37.9 | 1 | 0.03 | 0.97 |
+| 2.0 A | 3.11 | 37.9 | 5 | 0.13 | 0.88 |
+| 2.0 A | 3.11 | 37.9 | 20 | 0.53 | 0.59 |
+| 2.0 A | 3.11 | 37.9 | 80 | 2.11 | 0.12 |
+| 2.0 A | 3.11 | 37.9 | 320 | 8.43 | 0.00 |
+| 4.0 A | 1.55 | 37.9 | 1 | 0.03 | 0.95 |
+| 4.0 A | 1.55 | 37.9 | 5 | 0.13 | 0.77 |
+| 4.0 A | 1.55 | 37.9 | 20 | 0.53 | 0.34 |
+| 4.0 A | 1.55 | 37.9 | 80 | 2.11 | 0.01 |
+| 4.0 A | 1.55 | 37.9 | 320 | 8.43 | 0.00 |
+
+the ring is 10543 Hz, which is 37.9 switching periods per cycle
+```
+
+Three things follow. The ring's period is longer than every window this file quotes but the longest:
+the 20-period window every other table averages over contains half a cycle, so a peak-to-peak over it
+is a fraction of a ring and not a ripple. The damping is the load's rather than the converter's - Q
+falls from 6.21 at 1 A to 1.55 at 4 A - so a light load's ring survives eight ring periods while a
+heavy one's is gone in one. And it is why the matched-grid number is the one to quote: at these
+windows the simulated peak-to-peak is a fraction of a cycle of something the sizing formula has no
+term for, and no window in this file is long enough to contain it at the design load.
+
+What this does not do is put the ring in the waveform or predict its amplitude. It says how fast the
+ring is and how long it lasts, which is what decides whether a window can see it at all.
 
 ## The core loss the efficiency table does not have
 

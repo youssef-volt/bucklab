@@ -787,6 +787,56 @@ def _sec_ripple_window(data):
 RIPPLE_STEP_WINDOWS = (1, 5, 20, 80, 320)
 
 
+#: loads the tank's own ring is priced at, as multiples of the design's 2 A: the ring's damping is the
+#: load resistance against the tank, so the load is what decides how long it lasts
+RING_LOAD_SCALES = (0.5, 1.0, 2.0)
+
+
+def ring_rows(load_scales=RING_LOAD_SCALES, windows=(1, 5, 20, 80, 320)):
+    """The converter's own ring: its frequency, its damping, and how long a window has to be to see it.
+
+    The Limits say the tank's ring is "real and nothing here measures it". It is arithmetic from the
+    design rather than a trace, because the trace cannot resolve it: the switching ripple sits on top
+    of the ring and the ring's own period is longer than most of the windows this file quotes. The
+    tank is L against C with the load across it, so the ring is 1 / (2 pi sqrt(L C)) and its damping
+    is the load resistance against the tank's impedance, Q = R sqrt(C / L) - which is why the load is
+    swept: at a heavy load the ring is gone in a fraction of a cycle and at a light one it outlives
+    the window that is measuring it.
+
+    What this does not do is put the ring in the waveform. It is the period and the damping the
+    converter has, which is what says whether a window can resolve it at all.
+    """
+    d = design()
+    f0 = 1.0 / (2.0 * math.pi * math.sqrt(d["l_h"] * d["c_f"]))
+    rows = []
+    for scale in load_scales:
+        load = IOUT * scale
+        r_load = VOUT / load if load else float("inf")
+        q = r_load * math.sqrt(d["c_f"] / d["l_h"])
+        tau = q / (math.pi * f0)                     # the amplitude falls by 1/e in this long
+        for mp in windows:
+            t_window = mp / FSW
+            rows.append({"load_scale": scale, "load_a": load, "q": q, "f0_hz": f0,
+                         "window_periods": mp, "ring_periods_in_window": t_window * f0,
+                         "tau_s": tau, "amplitude_left": math.exp(-t_window / tau)})
+    return rows
+
+
+def ring_markdown(rows) -> str:
+    f0 = rows[0]["f0_hz"]
+    out = ["| load | Q of the tank | ring period, in switching periods | window, switching periods"
+           " | ring periods in that window | of the ring's amplitude left at its end |",
+           "| ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.1f A | %.2f | %.1f | %d | %.2f | %.2f |"
+                   % (r["load_a"], r["q"], FSW / f0, r["window_periods"],
+                      r["ring_periods_in_window"], r["amplitude_left"]))
+    out.append("")
+    out.append("the ring is %.0f Hz, which is %.1f switching periods per cycle"
+               % (f0, FSW / f0))
+    return "\n".join(out)
+
+
 def ripple_step_rows(windows=RIPPLE_STEP_WINDOWS, settle_periods=2000):
     """Whether the window or the integrator's step change is what moves the reported ripple.
 

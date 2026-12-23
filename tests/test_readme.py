@@ -176,6 +176,25 @@ def test_a_section_run_is_one_section_and_the_file_keeps_the_rest():
     assert "input_cap" in keys and "efficiency" in keys, keys
 
 
+
+def test_the_tanks_ring_is_the_frequency_the_components_give():
+    """f0 = 1 / (2 pi sqrt(L C)) against the design, and the damping is the load's."""
+    rows = bench.ring_rows(load_scales=(1.0, 4.0), windows=(20,))
+    d = bench.design()
+    f0 = 1.0 / (2.0 * math.pi * math.sqrt(d["l_h"] * d["c_f"]))
+    assert abs(rows[0]["f0_hz"] / f0 - 1.0) < 1e-12, (rows[0]["f0_hz"], f0)
+    # and the ring's period really is longer than the window every other table averages over
+    assert rows[0]["ring_periods_in_window"] < 1.0, rows[0]["ring_periods_in_window"]
+    # Q falls with the load, because the damping is the load resistance
+    assert rows[0]["q"] > rows[-1]["q"], (rows[0]["q"], rows[-1]["q"])
+
+
+def test_the_readme_quotes_the_ring_table():
+    rows = bench.ring_rows()
+    for line in bench.ring_markdown(rows).splitlines():
+        if line.startswith("|"):
+            assert line in README.read_text(), line
+
 def test_ripple_step_is_the_integrator_and_not_the_window():
     """The spread the window table shows is the run's own step change, not the converter's ring.
 
