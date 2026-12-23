@@ -8,6 +8,7 @@ import base64
 import math
 import pathlib
 import re
+import sys
 
 import bench
 
@@ -140,3 +141,36 @@ def test_the_readme_quotes_the_input_capacitor_table():
     for line in bench.input_cap_markdown(bench.input_cap_rows()).splitlines():
         if line.startswith("|"):
             assert line in README.read_text(), line
+
+
+def test_every_section_the_generator_can_write_owns_a_readme_block():
+    """A section with no block writes nothing, and a section that writes nothing cannot be checked."""
+    text = README.read_text()
+    missing = [b for _n, _f, blocks in bench.SECTIONS for b in blocks
+               if ("<!-- %s:start -->" % b) not in text or ("<!-- %s:end -->" % b) not in text]
+    assert not missing, missing
+
+
+def test_and_every_block_in_the_readme_is_a_section_the_generator_can_write():
+    """The other direction, which is the one that had gone wrong: two blocks in this README were
+    written by nobody - reverse recovery and core loss had functions and no caller - so a full run
+    never refreshed them and they could drift with no check to notice."""
+    owned = {b for _n, _f, blocks in bench.SECTIONS for b in blocks}
+    found = set(re.findall(r"<!-- ([a-z_]+):start -->", README.read_text()))
+    assert found <= owned, sorted(found - owned)
+
+
+def test_a_section_run_is_one_section_and_the_file_keeps_the_rest():
+    """`--only <name>` has to be able to regenerate one table without the other thirteen."""
+    names = [n for n, _f, _b in bench.SECTIONS]
+    assert len(set(names)) == len(names), "a section name is not unique"
+    import subprocess
+    out = subprocess.run([sys.executable, "-c",
+                          "import bench, json; d = bench.main(only='input_cap'); "
+                          "print(sorted(d.keys()))"],
+                         capture_output=True, text=True,
+                         cwd=str(pathlib.Path(__file__).resolve().parents[1]))
+    assert out.returncode == 0, out.stderr
+    keys = out.stdout.strip().splitlines()[-1]
+    # the run kept every section the committed results carry and added its own
+    assert "input_cap" in keys and "efficiency" in keys, keys

@@ -508,6 +508,7 @@ Its ESR turns that into heat, and the efficiency column does not see a watt of i
 python3 -c "import bench; print(bench.input_cap_markdown(bench.input_cap_rows()))"
 ```
 ```
+<!-- input_cap:start -->
 | load | duty | input capacitor RMS | its ESR | loss in that ESR | points of efficiency |
 | ---: | ---: | ---: | ---: | ---: | ---: |
 | 0.5 A | 0.418 | 0.247 A | 10 mOhm | 0.6 mW | 0.02 |
@@ -518,6 +519,7 @@ python3 -c "import bench; print(bench.input_cap_markdown(bench.input_cap_rows())
 | 2.0 A | 0.421 | 0.987 A | 50 mOhm | 48.7 mW | 0.49 |
 | 3.0 A | 0.423 | 1.482 A | 10 mOhm | 22.0 mW | 0.15 |
 | 3.0 A | 0.423 | 1.482 A | 50 mOhm | 109.8 mW | 0.73 |
+<!-- input_cap:end -->
 ```
 
 The answer is that the omission is real and small, and the two halves of it have different sizes. A

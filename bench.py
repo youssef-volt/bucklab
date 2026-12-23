@@ -674,65 +674,6 @@ def replace_block(path, name, text):
     path.write_text(src[:i] + "\n" + text.strip() + "\n" + src[j:])
 
 
-def main():
-    RESULTS.mkdir(exist_ok=True)
-    DOCS.mkdir(exist_ok=True)
-    FIG.mkdir(exist_ok=True)
-    d = design()
-    cs = closed_vs_sim()
-    eff = efficiency_sweep()
-    steps = step_table()
-    rect = rectifier_table()
-    sat = saturation_table()
-    rect_res = rectifier_resolution()
-    data = {"design": {k: v for k, v in d.items()}, "closed_vs_sim": cs,
-            "efficiency": eff, "steps": steps, "design_table": design_table(),
-            "rectifier": rect, "rectifier_resolution": rect_res, "saturation": sat}
-    replace_block(README, "design", md_design(data["design_table"]))
-    replace_block(README, "closed_vs_sim", md_closed_vs_sim(cs))
-    replace_block(README, "approx", md_approx(cs))
-    replace_block(README, "efficiency", md_efficiency(eff))
-    ring = cv.ringing_rows(vin_v=VIN)
-    data["ringing"] = ring
-    replace_block(README, "ringing", cv.ringing_markdown(ring))
-    snub = cv.snubber_rows(vin_v=VIN, fsw_hz=FSW, i_out_a=IOUT, v_out_v=VOUT)
-    data["snubber"] = snub
-    replace_block(README, "snubber", cv.snubber_markdown(snub))
-    slew = cv.slew_rows(vin_v=VIN, fsw_hz=FSW, i_out_a=IOUT)
-    data["slew"] = slew
-    replace_block(README, "slew", cv.slew_markdown(slew))
-    replace_block(README, "steps", md_steps(steps))
-    replace_block(README, "rectifier", md_rectifier(rect))
-    replace_block(README, "saturation", md_saturation(sat))
-    esr = esr_table()
-    data["esr"] = esr
-    replace_block(README, "esr", md_esr(esr))
-    dead = dead_time_table()
-    data["dead_time"] = dead
-    replace_block(README, "dead_time", md_dead_time(dead))
-    replace_block(README, "rectifier_res", md_rectifier_resolution(rect_res))
-    ripple_w = ripple_window_rows()
-    data["ripple_window"] = ripple_w
-    replace_block(README, "ripple_window", ripple_window_markdown(ripple_w))
-    # the results file is written last, after every section it is supposed to contain has been
-    # computed: it used to be written before the ESR and dead-time tables existed, so the committed
-    # bench.json was missing both of them and a reader comparing it with the README found two tables
-    # with no numbers behind them.
-    (RESULTS / "bench.json").write_text(json.dumps(data, indent=2) + "\n")
-    figure_waveform()
-    write_page(data, esr)
-    print("design L %.2f uH, C %.2f uF" % (d["l_h"] * 1e6, d["c_f"] * 1e6))
-    print("sim vout %.4f V, dI %.4f A, dV %.5f V, dcm %s"
-          % (cs["vout_sim"], cs["di_sim"], cs["dv_sim"], cs["dcm"]))
-    for r in eff:
-        print("  %.1f A: %.3f V, %.1f%%%s" % (r["load_a"], r["vout_v"], r["efficiency_pct"],
-                                              " (dcm)" if r["dcm"] else ""))
-
-
-if __name__ == "__main__":
-    main()
-
-
 #: input-capacitor ESRs to price, ohm. 10 mOhm is a 10 uF 1210 ceramic, 50 mOhm an electrolytic or a
 #: small package with a long path.
 CAP_ESRS = (0.010, 0.050)
@@ -775,3 +716,160 @@ def input_cap_markdown(rows) -> str:
             r["load_a"], r["duty"], r["i_rms_a"], 1000.0 * r["esr_ohm"], 1000.0 * r["loss_w"],
             r["efficiency_cost_points"]))
     return "\n".join(lines)
+
+
+def _sec_design(data):
+    data["design"] = design()
+    data["design_table"] = design_table()
+    replace_block(README, "design", md_design(data["design_table"]))
+
+
+def _sec_closed_vs_sim(data):
+    data["closed_vs_sim"] = closed_vs_sim()
+    replace_block(README, "closed_vs_sim", md_closed_vs_sim(data["closed_vs_sim"]))
+    replace_block(README, "approx", md_approx(data["closed_vs_sim"]))
+
+
+def _sec_efficiency(data):
+    data["efficiency"] = efficiency_sweep()
+    replace_block(README, "efficiency", md_efficiency(data["efficiency"]))
+
+
+def _sec_ringing(data):
+    data["ringing"] = cv.ringing_rows(vin_v=VIN)
+    replace_block(README, "ringing", cv.ringing_markdown(data["ringing"]))
+
+
+def _sec_snubber(data):
+    data["snubber"] = cv.snubber_rows(vin_v=VIN, fsw_hz=FSW, i_out_a=IOUT, v_out_v=VOUT)
+    replace_block(README, "snubber", cv.snubber_markdown(data["snubber"]))
+
+
+def _sec_slew(data):
+    data["slew"] = cv.slew_rows(vin_v=VIN, fsw_hz=FSW, i_out_a=IOUT)
+    replace_block(README, "slew", cv.slew_markdown(data["slew"]))
+
+
+def _sec_steps(data):
+    data["steps"] = step_table()
+    replace_block(README, "steps", md_steps(data["steps"]))
+
+
+def _sec_rectifier(data):
+    data["rectifier"] = rectifier_table()
+    replace_block(README, "rectifier", md_rectifier(data["rectifier"]))
+
+
+def _sec_saturation(data):
+    data["saturation"] = saturation_table()
+    replace_block(README, "saturation", md_saturation(data["saturation"]))
+
+
+def _sec_esr(data):
+    data["esr"] = esr_table()
+    replace_block(README, "esr", md_esr(data["esr"]))
+
+
+def _sec_dead_time(data):
+    data["dead_time"] = dead_time_table()
+    replace_block(README, "dead_time", md_dead_time(data["dead_time"]))
+
+
+def _sec_rectifier_res(data):
+    data["rectifier_resolution"] = rectifier_resolution()
+    replace_block(README, "rectifier_res", md_rectifier_resolution(data["rectifier_resolution"]))
+
+
+def _sec_ripple_window(data):
+    data["ripple_window"] = ripple_window_rows()
+    replace_block(README, "ripple_window", ripple_window_markdown(data["ripple_window"]))
+
+
+def _sec_rr(data):
+    data["rr"] = rr_sweep()
+    replace_block(README, "rr", rr_markdown(data["rr"]))
+
+
+def _sec_coreloss(data):
+    data["coreloss"] = cv.core_loss_rows()
+    replace_block(README, "coreloss", cv.core_loss_markdown(data["coreloss"]))
+
+
+def _sec_input_cap(data):
+    data["input_cap"] = input_cap_rows()
+    replace_block(README, "input_cap", input_cap_markdown(data["input_cap"]))
+
+
+#: every section the generator can write, in the order a full run does them. Each one computes its own
+#: rows, stores them in the results document and rewrites its own README block, so `--only <name>`
+#: regenerates one section and leaves the rest of the file exactly as it was. The registry is also the
+#: list a check holds the README to: a section here with no block, or a block with no section, fails.
+SECTIONS = (
+    ("design", _sec_design, ("design",)),
+    ("closed_vs_sim", _sec_closed_vs_sim, ("closed_vs_sim", "approx")),
+    ("efficiency", _sec_efficiency, ("efficiency",)),
+    ("ringing", _sec_ringing, ("ringing",)),
+    ("snubber", _sec_snubber, ("snubber",)),
+    ("slew", _sec_slew, ("slew",)),
+    ("steps", _sec_steps, ("steps",)),
+    ("rectifier", _sec_rectifier, ("rectifier",)),
+    ("saturation", _sec_saturation, ("saturation",)),
+    ("esr", _sec_esr, ("esr",)),
+    ("dead_time", _sec_dead_time, ("dead_time",)),
+    ("rectifier_res", _sec_rectifier_res, ("rectifier_res",)),
+    ("ripple_window", _sec_ripple_window, ("ripple_window",)),
+    ("rr", _sec_rr, ("rr",)),
+    ("coreloss", _sec_coreloss, ("coreloss",)),
+    ("input_cap", _sec_input_cap, ("input_cap",)),
+)
+
+
+def main(only=None):
+    """Every table in the README, into results/ and figures/.
+
+    ``only`` runs one section by name and leaves the rest of the results document alone, which is
+    what makes this generator verifiable at all: a full run is longer than one command window, so a
+    fresh clone is checked a section at a time and the results file is the cache between them. The
+    file is written after every section the run touched, and the page and the waveform figure are
+    rebuilt only when the run is a full one or asks for the page, because they read the whole
+    document.
+    """
+    RESULTS.mkdir(exist_ok=True)
+    DOCS.mkdir(exist_ok=True)
+    FIG.mkdir(exist_ok=True)
+    path = RESULTS / "bench.json"
+    data = {}
+    if only is not None and path.exists():
+        data = json.loads(path.read_text())   # a section run keeps the sections it did not redo
+    names = [entry[0] for entry in SECTIONS]
+    # "page" is the figure and the demo page rather than a table: it reads the whole results document,
+    # so it is a section of its own for the window but not one of the registry's tables
+    wanted = names if only is None else ([] if only == "page" else [only])
+    unknown = [n for n in wanted if n not in names]
+    if unknown:
+        raise SystemExit("no such section: %s (have %s)" % (", ".join(unknown), ", ".join(names)))
+    for name, fn, _blocks in SECTIONS:
+        if name in wanted:
+            fn(data)
+    path.write_text(json.dumps(data, indent=2) + "\n")
+    if only is None or only == "page":
+        figure_waveform()
+        write_page(data, data.get("esr") or esr_table())
+    d = data.get("design") or design()
+    print("design L %.2f uH, C %.2f uF" % (d["l_h"] * 1e6, d["c_f"] * 1e6))
+    if only is None:
+        cs = data["closed_vs_sim"]
+        print("sim vout %.4f V, dI %.4f A, dV %.5f V, dcm %s"
+              % (cs["vout_sim"], cs["di_sim"], cs["dv_sim"], cs["dcm"]))
+        for r in data["efficiency"]:
+            print("  %.1f A: %.3f V, %.1f%%%s" % (r["load_a"], r["vout_v"], r["efficiency_pct"],
+                                                  " (dcm)" if r["dcm"] else ""))
+    return data
+
+
+if __name__ == "__main__":
+    import sys
+    _only = None
+    if "--only" in sys.argv:
+        _only = sys.argv[sys.argv.index("--only") + 1]
+    main(only=_only)
