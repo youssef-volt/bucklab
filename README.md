@@ -490,10 +490,12 @@ known direction, and each is a candidate for the next improvement.
   loss of 0.03 W, which is enough to print an impossible 100.15%. The synchronous efficiency is
   therefore quoted at a hundred periods and nowhere else; the diode's loss is large enough that the
   short window is fine for it.
-- The output ripple the simulation reports includes the tank's residual ring, which the sizing
-  formula has no term for and which the step table shows is not fully converged. The design number is
-  the formula; the simulation's ripple is what an undamped open loop does, and the two are quoted
-  apart rather than reconciled.
+- The output ripple the simulation reports was quoted apart from the sizing formula, and the section
+  below says why that was the wrong pair to compare: the spread is the integrator's own step between
+  settling at 400 steps per period and measuring at 1000, which moves the duty by 0.0010 and rings the
+  tank - 9.83 to 25.18 mV against the formula's 10.00, and 10.42 to 10.52 mV when both phases share a
+  grid. One grid for both phases is the fix and it is not in yet. What is still absent is the
+  converter's own ring, which the sizing formula has no term for and which no number here measures.
 
 ## The input capacitor's loss, which the efficiency column does not charge
 
@@ -538,17 +540,18 @@ What is still outside it: the capacitor's own dielectric loss, which at 400 kHz 
 tangent of a couple of per cent against a ripple of tens of millivolts - microwatts, not milliwatts -
 and the capacitor's self-heating, which needs a thermal resistance nobody here measures.
 
-## The ripple the simulation reports, which is a window and not a number
+## The ripple the simulation reports, which is the integrator's step and not a window
 
 The Limits end the list with a pair of numbers that were never reconciled: the simulation's output
 ripple "includes the tank's residual ring, which the sizing formula has no term for", so "the design
 number is the formula; the simulation's ripple is what an undamped open loop does, and the two are
 quoted apart rather than reconciled".
 
-Reconciling them comes out against the simulation. The current ripple is driven by the switch and
-settles inside one period, so it is the same number whatever window is taken; the voltage ripple is a
-peak-to-peak over a window, and the tank's undamped ring decides which part of its beat the window
-catches. The same design, the same converter, only the number of periods averaged changes.
+Reconciling them comes out against the simulation at first: the current ripple is driven by the switch
+and settles inside one period, so it is the same number whatever window is taken, while the voltage
+ripple is a peak-to-peak over a window and moves with the window. The same design, the same converter,
+only the number of periods averaged changes - and the table below is what made this file say the spread
+was the converter's ring.
 
 ```bash
 python3 -c "import bench; print(bench.ripple_window_markdown(bench.ripple_window_rows()))"
@@ -569,18 +572,59 @@ The current ripple is the same number in every row - 0.6274 A against the formul
 whatever window is taken - because it is driven by the switch and settles inside one period.
 The voltage ripple is not: the same converter, the same design, and the peak-to-peak over
 the window runs from 9.83 mV to 25.18 mV depending only on how many periods are averaged,
-which is the tank's undamped ring deciding which part of its beat the window catches. The
-formula says 10.00 mV. So the design number is the formula, the simulated ripple is a
-measurement that has to be quoted with its window, and the difference between them is not an
-error in either: it is a ring that the sizing formula does not model and the simulation
-does.
+and the formula says 10.00 mV. So the design number is the formula and the simulated ripple
+is a measurement that has to be quoted with its window - but the next section shows that the
+window is not what the spread comes from, and that the ring is the integrator's own.
 <!-- ripple_window:end -->
 ```
 
-So the design number is the formula, the simulated ripple is a measurement that has to be quoted with
-its window, and the gap between them is not an error in either: it is a ring the sizing formula does
-not model and the simulation does. Quoting the simulated ripple to two significant figures without
-saying what window it came from, which is what this file did, is a number with no claim behind it.
+That was the wrong pair of things to compare. The spread is not the converter's ring: it is the
+integrator's own step. `run` settles at 400 steps per period and measures at 1000, and the duty is
+quantised to the step count, so the change of phase moves the duty from 0.4400 to 0.4390 - a step of
+0.0010, which is 12 mV at 12 V in, into an LC tank. A step rings, and the window then decides how much
+of that ring it catches. Run the same converter with both phases on one grid and the ripple stops
+moving with the window at all.
+
+```bash
+python3 -c "import bench; print(bench.ripple_step_markdown(bench.ripple_step_rows()))"
+```
+```
+<!-- ripple_step:start -->
+| window, periods | ripple, settle and measure on one grid | ripple, settle at 400 steps and measure at 1000 | current ripple, one grid | current ripple, split grids | the formula |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 10.424 mV | 10.327 mV | 0.6267 A | 0.6277 A | 10.000 mV |
+| 5 | 10.523 mV | 9.834 mV | 0.6282 A | 0.6274 A | 10.000 mV |
+| 20 | 10.463 mV | 25.184 mV | 0.6273 A | 0.6290 A | 10.000 mV |
+| 80 | 10.493 mV | 10.012 mV | 0.6278 A | 0.6273 A | 10.000 mV |
+| 320 | 10.491 mV | 19.380 mV | 0.6277 A | 0.6260 A | 10.000 mV |
+
+The window is not what moves the number. The converter settles at 400 steps per period and
+measures at 1000, and the duty is quantised to the step count, so the phase change moves it
+from 0.4400 to 0.4390 - a step of -0.0010 of duty, which is 12.0 mV at 12 V in. A step
+rings, and the ring is what the window catches: with the two phases on one grid the ripple
+stays between 10.424 and 10.523 mV at every window from 1 period to 320, a spread of 0.95%,
+while with the default mismatch it swings from 9.834 to 25.184 mV. The current ripple does
+not move either way - 0.6267 A against 0.6277 A, against the formula's 0.6000 - and that is
+the control: it is driven by the switch and settles inside a period, so a run whose
+switching is right and whose output voltage is not is a run with a ring in it, not a run
+whose ripple depends on the window. So the ring the section above measured is the
+integrator's own step rather than the converter's, and the number to quote is the one on the
+matched grid: 10.491 mV against the formula's 10.000, 4.91% apart. The mean is taken over
+the same window and catches the same ring, so this is not the ripple column's problem alone:
+at a 20-period window the same converter reports 4.9954 V and 95.2% settled on the split
+grid and 4.9959 V and 94.8% on the matched one, a 0.5 mV and -0.43 point difference that is
+the integrator's step and not the converter's efficiency.
+<!-- ripple_step:end -->
+```
+
+So the design number is the formula, and the simulated ripple was a number with no claim behind it -
+but not for the reason this file gave. The converter's own ring is real and nothing here measures it;
+what the window was catching is the integrator's step, which also moves the mean output voltage and
+the efficiency computed from it, by 0.43 points at 2 A. The fix is one grid for both phases and it is
+not in yet: settling at the measuring step multiplies the settle time of every table in this file by
+2.5, so it is a change to make deliberately rather than in passing. Until then the number to trust is
+the matched-grid column here, and every table that quotes `vout_ripple_v`, `vout_mean_v` or an
+efficiency carries the ring at the size this table shows.
 
 ## The core loss the efficiency table does not have
 

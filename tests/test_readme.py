@@ -174,3 +174,30 @@ def test_a_section_run_is_one_section_and_the_file_keeps_the_rest():
     keys = out.stdout.strip().splitlines()[-1]
     # the run kept every section the committed results carry and added its own
     assert "input_cap" in keys and "efficiency" in keys, keys
+
+
+def test_ripple_step_is_the_integrator_and_not_the_window():
+    """The spread the window table shows is the run's own step change, not the converter's ring.
+
+    Two things have to hold for that to be the claim rather than a story: with both phases on one
+    step grid the reported ripple must stop depending on the window, and the current ripple must not
+    care which grid the run settled on - the switching is right in both runs, so a voltage ripple that
+    moves while the current ripple does not is a ring and not a ripple.
+    """
+    case = bench.ripple_step_rows()
+    rows = case["rows"]
+    same = [r["dv_same_v"] for r in rows]
+    split = [r["dv_split_v"] for r in rows]
+    closed = rows[0]["dv_closed_v"]
+    # one grid: within 6% of the formula at every window, and within 1% of itself
+    assert all(abs(v / closed - 1.0) < 0.06 for v in same), [round(v * 1e3, 3) for v in same]
+    assert max(same) / min(same) - 1.0 < 0.01, [round(v * 1e3, 3) for v in same]
+    # the split grid: more than twice as wide a spread as the one-grid run
+    assert max(split) / min(split) - 1.0 > 1.0, [round(v * 1e3, 3) for v in split]
+    # the control: the current ripple is the switch's and does not move with the grid
+    assert max(r["di_same_a"] for r in rows) / min(r["di_same_a"] for r in rows) - 1.0 < 0.01
+    assert max(r["di_split_a"] for r in rows) / min(r["di_split_a"] for r in rows) - 1.0 < 0.01
+    # the step the two grids differ by is the duty quantisation, in volts
+    assert abs(case["step_v"]) > 0.005, case["step_v"]
+    # and the README quotes the table and the paragraph that reads it
+    assert bench.ripple_step_markdown(case) in README.read_text()

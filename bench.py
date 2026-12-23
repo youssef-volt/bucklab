@@ -117,11 +117,10 @@ def ripple_window_markdown(rows) -> str:
         "The current ripple is the same number in every row - %.4f A against the formula's %.4f, "
         "whatever window is taken - because it is driven by the switch and settles inside one period. "
         "The voltage ripple is not: the same converter, the same design, and the peak-to-peak over the "
-        "window runs from %.2f mV to %.2f mV depending only on how many periods are averaged, which is "
-        "the tank's undamped ring deciding which part of its beat the window catches. The formula says "
-        "%.2f mV. So the design number is the formula, the simulated ripple is a measurement that has "
-        "to be quoted with its window, and the difference between them is not an error in either: it "
-        "is a ring that the sizing formula does not model and the simulation does." % (
+        "window runs from %.2f mV to %.2f mV depending only on how many periods are averaged, "
+        "and the formula says %.2f mV. So the design number is the formula and the simulated ripple "
+        "is a measurement that has to be quoted with its window - but the next section shows that the "
+        "window is not what the spread comes from, and that the ring is the integrator's own." % (
             rows[0]["di_sim_a"], rows[0]["di_closed_a"], 1000.0 * lo["dv_sim_v"],
             1000.0 * hi["dv_sim_v"], 1000.0 * rows[0]["dv_closed_v"]), width=92))
     return "\n".join(out)
@@ -785,6 +784,102 @@ def _sec_ripple_window(data):
     replace_block(README, "ripple_window", ripple_window_markdown(data["ripple_window"]))
 
 
+RIPPLE_STEP_WINDOWS = (1, 5, 20, 80, 320)
+
+
+def ripple_step_rows(windows=RIPPLE_STEP_WINDOWS, settle_periods=2000):
+    """Whether the window or the integrator's step change is what moves the reported ripple.
+
+    The section above measured the simulated ripple against the window and blamed the tank's ring for
+    the spread. The ring is real, but nothing in that table says where it came from, and the answer is
+    the integrator: the converter is settled at ``settle_steps`` per period and measured at
+    ``steps_per_period``, and the duty is quantised to the step count, so the phase change moves the
+    duty by up to half a step of the coarser grid. At this design that is 0.0010 of duty, which is
+    12 mV into an LC tank at 12 V in - a step, and a step rings.
+
+    Each row runs the same converter at the same duty twice: once with the two phases on the same grid
+    and once with the default mismatch. The current ripple is reported with both, because it is the
+    control - it is driven by the switch, it settles inside a period, and it must not care which grid
+    the run settled on.
+    """
+    d = design()
+    duty = cv.duty(VIN, VOUT, vf_v=VF, rds_on_ohm=RDS_ON, i_out_a=IOUT, dcr_ohm=DCR)
+    di_closed = cv.ripple_current_a(VIN, VOUT, d["l_h"], FSW)
+    dv_closed = cv.ripple_voltage_v(di_closed, d["c_f"], FSW)
+    duty_settle = round(duty * 400) / 400.0
+    duty_measure = round(duty * 1000) / 1000.0
+    rows = []
+    for mp in windows:
+        same = sim.run(VIN, duty, d["l_h"], d["c_f"], FSW, IOUT, rds_on_ohm=RDS_ON, dcr_ohm=DCR,
+                       vf_v=VF, settle_periods=settle_periods, settle_steps=1000,
+                       measure_periods=mp)
+        split = sim.run(VIN, duty, d["l_h"], d["c_f"], FSW, IOUT, rds_on_ohm=RDS_ON, dcr_ohm=DCR,
+                        vf_v=VF, settle_periods=settle_periods, measure_periods=mp)
+        rows.append({"periods": mp,
+                     "dv_same_v": same["vout_ripple_v"], "dv_split_v": split["vout_ripple_v"],
+                     "di_same_a": same["il_ripple_a"], "di_split_a": split["il_ripple_a"],
+                     "vout_same_v": same["vout_mean_v"], "vout_split_v": split["vout_mean_v"],
+                     "eff_same_pct": 100.0 * (VOUT * IOUT) / (VIN * same["i_in_mean_a"]),
+                     "eff_split_pct": 100.0 * (VOUT * IOUT) / (VIN * split["i_in_mean_a"]),
+                     "dv_closed_v": dv_closed, "di_closed_a": di_closed})
+    return {"rows": rows, "duty": duty, "duty_settle": duty_settle, "duty_measure": duty_measure,
+            "duty_step": duty_measure - duty_settle, "step_v": VIN * (duty_measure - duty_settle),
+            "settle_steps": 400, "measure_steps": 1000}
+
+
+def ripple_step_markdown(case) -> str:
+    import textwrap
+    rows = case["rows"]
+    lines = ["| window, periods | ripple, settle and measure on one grid | ripple, settle at 400 steps and measure at 1000 | current ripple, one grid | current ripple, split grids | the formula |",
+             "| ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        lines.append("| %d | %.3f mV | %.3f mV | %.4f A | %.4f A | %.3f mV |" % (
+            r["periods"], 1000.0 * r["dv_same_v"], 1000.0 * r["dv_split_v"],
+            r["di_same_a"], r["di_split_a"], 1000.0 * r["dv_closed_v"]))
+    lines.append("")
+    first, last = rows[0], rows[-1]
+    lo = min(rows, key=lambda r: r["dv_split_v"])
+    hi = max(rows, key=lambda r: r["dv_split_v"])
+    lo_same = min(rows, key=lambda r: r["dv_same_v"])
+    hi_same = max(rows, key=lambda r: r["dv_same_v"])
+    mid = min(rows, key=lambda r: abs(r["periods"] - 20))
+    lines.append(textwrap.fill(
+        "The window is not what moves the number. The converter settles at %d steps per period and "
+        "measures at %d, and the duty is quantised to the step count, so the phase change moves it "
+        "from %.4f to %.4f - a step of %.4f of duty, which is %.1f mV at %.0f V in. A step rings, and "
+        "the ring is what the window catches: with the two phases on one grid the ripple stays between "
+        "%.3f and %.3f mV at every window from %d period to %d, a spread of %.2f%%, while with the "
+        "default mismatch it swings from %.3f to %.3f mV. The current ripple does not move either way "
+        "- %.4f A against %.4f A, against the formula's %.4f - and that is the control: it is driven "
+        "by the switch and settles inside a period, so a run whose switching is right and whose output "
+        "voltage is not is a run with a ring in it, not a run whose ripple depends on the window. So "
+        "the ring the section above measured is the integrator's own step rather than the converter's, "
+        "and the number to quote is the one on the matched grid: %.3f mV against the formula's %.3f, "
+        "%.2f%% apart. The mean is taken over the same window and catches the same ring, so this is "
+        "not the ripple column's problem alone: at a %d-period window the same converter reports %.4f V "
+        "and %.1f%% settled on the split grid and %.4f V and %.1f%% on the matched one, a %.1f mV and "
+        "%.2f point difference that is the integrator's step and not the converter's efficiency."
+        % (case["settle_steps"], case["measure_steps"], case["duty_settle"], case["duty_measure"],
+           case["duty_step"], abs(1000.0 * case["step_v"]), VIN,
+           lo_same["dv_same_v"] * 1000.0, hi_same["dv_same_v"] * 1000.0,
+           first["periods"], last["periods"],
+           100.0 * (hi_same["dv_same_v"] / lo_same["dv_same_v"] - 1.0),
+           lo["dv_split_v"] * 1000.0, hi["dv_split_v"] * 1000.0,
+           first["di_same_a"], first["di_split_a"], first["di_closed_a"],
+           last["dv_same_v"] * 1000.0, last["dv_closed_v"] * 1000.0,
+           100.0 * (last["dv_same_v"] / last["dv_closed_v"] - 1.0),
+           mid["periods"], mid["vout_split_v"], mid["eff_split_pct"],
+           mid["vout_same_v"], mid["eff_same_pct"],
+           1000.0 * (mid["vout_same_v"] - mid["vout_split_v"]),
+           mid["eff_same_pct"] - mid["eff_split_pct"]), width=92))
+    return "\n".join(lines)
+
+
+def _sec_ripple_step(data):
+    data["ripple_step"] = ripple_step_rows()
+    replace_block(README, "ripple_step", ripple_step_markdown(data["ripple_step"]))
+
+
 def _sec_rr(data):
     data["rr"] = rr_sweep()
     replace_block(README, "rr", rr_markdown(data["rr"]))
@@ -818,6 +913,7 @@ SECTIONS = (
     ("dead_time", _sec_dead_time, ("dead_time",)),
     ("rectifier_res", _sec_rectifier_res, ("rectifier_res",)),
     ("ripple_window", _sec_ripple_window, ("ripple_window",)),
+    ("ripple_step", _sec_ripple_step, ("ripple_step",)),
     ("rr", _sec_rr, ("rr",)),
     ("coreloss", _sec_coreloss, ("coreloss",)),
     ("input_cap", _sec_input_cap, ("input_cap",)),
