@@ -111,9 +111,12 @@ def test_slew_table_matches():
 def test_ripple_window_table_matches():
     rows = bench.ripple_window_rows()
     assert block("ripple_window") == bench.ripple_window_markdown(rows).strip()
-    # the claim the section makes: the current ripple is converged, the voltage ripple is not
+    # the claim the section makes: both ripples are converged, and the voltage ripple is the formula's
+    # real-duty value rather than the ideal one - 4.4% above it, and nowhere near the 2.5x the same
+    # table reported while the run was settled from a mean current
     assert max(r["di_over_closed"] for r in rows) - min(r["di_over_closed"] for r in rows) < 0.02
-    assert max(r["dv_over_closed"] for r in rows) - min(r["dv_over_closed"] for r in rows) > 0.5
+    assert max(r["dv_over_closed"] for r in rows) - min(r["dv_over_closed"] for r in rows) < 0.01
+    assert all(1.02 < r["dv_over_closed"] < 1.08 for r in rows), [round(r["dv_over_closed"], 3) for r in rows]
 
 
 def test_the_input_capacitor_carries_the_switch_current_not_the_load():

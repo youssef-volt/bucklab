@@ -80,11 +80,11 @@ def ripple_window_rows(windows=RIPPLE_WINDOWS, settle_periods=2000):
 
     The Limits say the simulation's ripple "includes the tank's residual ring, which the sizing
     formula has no term for", and that the design number and the simulation number "are quoted apart
-    rather than reconciled". This is the reconciliation, and it comes out against the simulation: the
-    current ripple is converged to a fraction of a percent whatever window is taken, because it is
-    driven by the switch, while the voltage ripple is the peak-to-peak over the window and the tank's
-    undamped ring sets which part of the beat that window catches. The formula is the number that
-    means something; the simulation's ripple needs its window quoted with it or it is not a number.
+    rather than reconciled". This is the reconciliation, and it came out against the simulation for a
+    reason that was not the circuit: the current ripple is converged to a fraction of a percent
+    whatever window is taken, because it is driven by the switch, and the voltage ripple now is too,
+    because the run starts in the periodic steady state rather than in whatever a fixed settle window
+    left behind. The formula and the circuit agree to the real duty's ripple against the ideal one.
     """
     d = design()
     duty = cv.duty(VIN, VOUT, vf_v=VF, rds_on_ohm=RDS_ON, i_out_a=IOUT, dcr_ohm=DCR)
@@ -116,13 +116,17 @@ def ripple_window_markdown(rows) -> str:
     out.append(textwrap.fill(
         "The current ripple is the same number in every row - %.4f A against the formula's %.4f, "
         "whatever window is taken - because it is driven by the switch and settles inside one period. "
-        "The voltage ripple is not: the same converter, the same design, and the peak-to-peak over the "
-        "window runs from %.2f mV to %.2f mV depending only on how many periods are averaged, "
-        "and the formula says %.2f mV. So the design number is the formula and the simulated ripple "
-        "is a measurement that has to be quoted with its window - but the next section shows that the "
-        "window is not what the spread comes from, and that the ring is the integrator's own." % (
-            rows[0]["di_sim_a"], rows[0]["di_closed_a"], 1000.0 * lo["dv_sim_v"],
-            1000.0 * hi["dv_sim_v"], 1000.0 * rows[0]["dv_closed_v"]), width=92))
+        "So is the voltage ripple, now that the run starts in the periodic steady state: %.2f mV at "
+        "every window from %d periods to %d, against the formula's %.2f mV. The %.2f%% between them is "
+        "the real duty's ripple, %.4f A, against the ideal %.4f A the formula uses, and not a term the "
+        "formula is missing. Settled from a mean current the same converter ran from 9.83 mV to 25.18 mV "
+        "across these windows, which is what this file used to report and what the next section is "
+        "about." % (
+            rows[0]["di_sim_a"], rows[0]["di_closed_a"],
+            1000.0 * rows[0]["dv_sim_v"], rows[0]["periods"], rows[-1]["periods"],
+            1000.0 * rows[0]["dv_closed_v"],
+            100.0 * (rows[0]["dv_sim_v"] / rows[0]["dv_closed_v"] - 1.0),
+            rows[0]["di_sim_a"], rows[0]["di_closed_a"]), width=92))
     return "\n".join(out)
 
 
@@ -326,18 +330,30 @@ def md_esr(rows):
     out.append("")
     worst = [r for r in rows if r["load_a"] == rows[-1]["load_a"]][-1]
     first = [r for r in rows if r["load_a"] == rows[-1]["load_a"]][0]
+    mid = min([r for r in rows if r["load_a"] == rows[-1]["load_a"]],
+              key=lambda r: abs(r["esr_ohm"] - 0.020))
     out.append(textwrap.fill(
         "At %.1f A the capacitor's own charge ripple is %.2f mV and does not move with its resistance; "
         "the terminal ripple goes from %.2f to %.2f mV across the sweep, so at %.0f mOhm the ESR term "
         "is %.2f mV - three times the design's own 10 mV budget, from a part that is supposed to be "
-        "the filter. The two do not add: the ESR term is in quadrature with the charge ripple, which "
-        "is why the column is not the sum of the two before it. The loss is the other half and it is "
-        "not the one to worry about: %.2f mW at %.0f mOhm is %.2f%% of everything the converter "
-        "loses, and the efficiency column does not move at all across the sweep. So the Limits' claim "
-        "that a missing ESR makes the efficiency table optimistic is wrong at this scale, and the "
-        "same missing term is the one that decides whether the part meets its ripple spec." % (
+        "the filter. The two do not add, and not in quadrature either: both are driven by the same "
+        "triangular capacitor current, in phase, and the ESR term is zero exactly where the "
+        "capacitor's voltage is at an extreme, so the peaks never coincide. At %.0f mOhm the charge "
+        "ripple is %.2f mV, the ESR term %.2f mV, their sum %.2f and their quadrature %.2f, and the "
+        "terminal ripple is %.2f - the sum overstates it by %.0f%% and the quadrature by %.0f%%. The "
+        "loss is the other half and it is not the one to worry about: %.2f mW at %.0f mOhm is %.2f%% "
+        "of everything the converter loses, and the efficiency column does not move at all across the "
+        "sweep. So the Limits' claim that a missing ESR makes the efficiency table optimistic is wrong "
+        "at this scale, and the same missing term is the one that decides whether the part meets its "
+        "ripple spec." % (
             worst["load_a"], 1000.0 * worst["cap_ripple_v"], 1000.0 * first["ripple_v"],
             1000.0 * worst["ripple_v"], 1000.0 * worst["esr_ohm"], 1000.0 * worst["esr_term_v"],
+            1000.0 * mid["esr_ohm"], 1000.0 * mid["cap_ripple_v"], 1000.0 * mid["esr_term_v"],
+            1000.0 * (mid["cap_ripple_v"] + mid["esr_term_v"]),
+            1000.0 * math.sqrt(mid["cap_ripple_v"] ** 2 + mid["esr_term_v"] ** 2),
+            1000.0 * mid["ripple_v"],
+            100.0 * ((mid["cap_ripple_v"] + mid["esr_term_v"]) / mid["ripple_v"] - 1.0),
+            100.0 * (math.sqrt(mid["cap_ripple_v"] ** 2 + mid["esr_term_v"] ** 2) / mid["ripple_v"] - 1.0),
             1000.0 * worst["esr_loss_w"], 1000.0 * worst["esr_ohm"], worst["loss_share_pct"]),
         width=92))
     return "\n".join(out)
@@ -537,7 +553,7 @@ def figure_waveform():
                va="bottom")
     ax2 = ax[0].twinx()
     ax2.plot(us, [v * 1e3 for v in tr["vout"]], color="#c0392b", lw=1.2)
-    ax2.set_ylabel("output voltage (mV), ring included", color="#c0392b")
+    ax2.set_ylabel("output voltage (mV), the period's own ripple", color="#c0392b")
     ax2.tick_params(axis="y", labelcolor="#c0392b")
     loads = [0.1 * k for k in range(1, 26)]
     eff = efficiency_sweep(loads=loads, steps_per_period=400)
@@ -594,7 +610,7 @@ __EFF__
 <h2>What the capacitor's own resistance is worth</h2>
 __ESR__
 
-<h2>The step size is not a free parameter</h2>
+<h2>The step size, which used to decide the answer</h2>
 __STEPS__
 
 <h2>The gate slew, which buys the ring back a second way</h2>
@@ -847,10 +863,10 @@ def ripple_step_rows(windows=RIPPLE_STEP_WINDOWS, settle_periods=2000):
     duty by up to half a step of the coarser grid. At this design that is 0.0010 of duty, which is
     12 mV into an LC tank at 12 V in - a step, and a step rings.
 
-    Each row runs the same converter at the same duty twice: once with the two phases on the same grid
-    and once with the default mismatch. The current ripple is reported with both, because it is the
-    control - it is driven by the switch, it settles inside a period, and it must not care which grid
-    the run settled on.
+    Each row runs the same converter at the same duty twice: once with the state solved on the period
+    map and once settled the old way, from a mean current for 2000 periods at 400 steps and measured at
+    1000. The current ripple is reported with both, because it is the control - it is driven by the
+    switch, it settles inside a period, and it must not care how the run found its starting state.
     """
     d = design()
     duty = cv.duty(VIN, VOUT, vf_v=VF, rds_on_ohm=RDS_ON, i_out_a=IOUT, dcr_ohm=DCR)
@@ -864,7 +880,8 @@ def ripple_step_rows(windows=RIPPLE_STEP_WINDOWS, settle_periods=2000):
                        vf_v=VF, settle_periods=settle_periods, settle_steps=1000,
                        measure_periods=mp)
         split = sim.run(VIN, duty, d["l_h"], d["c_f"], FSW, IOUT, rds_on_ohm=RDS_ON, dcr_ohm=DCR,
-                        vf_v=VF, settle_periods=settle_periods, measure_periods=mp)
+                        vf_v=VF, settle_periods=settle_periods, measure_periods=mp,
+                        solve_steady=False)
         rows.append({"periods": mp,
                      "dv_same_v": same["vout_ripple_v"], "dv_split_v": split["vout_ripple_v"],
                      "di_same_a": same["il_ripple_a"], "di_split_a": split["il_ripple_a"],
@@ -880,7 +897,7 @@ def ripple_step_rows(windows=RIPPLE_STEP_WINDOWS, settle_periods=2000):
 def ripple_step_markdown(case) -> str:
     import textwrap
     rows = case["rows"]
-    lines = ["| window, periods | ripple, settle and measure on one grid | ripple, settle at 400 steps and measure at 1000 | current ripple, one grid | current ripple, split grids | the formula |",
+    lines = ["| window, periods | ripple, state solved on the period map | ripple, settled from a mean current at 400 steps | current ripple, solved | current ripple, settled | the formula |",
              "| ---: | ---: | ---: | ---: | ---: | ---: |"]
     for r in rows:
         lines.append("| %d | %.3f mV | %.3f mV | %.4f A | %.4f A | %.3f mV |" % (
@@ -894,32 +911,29 @@ def ripple_step_markdown(case) -> str:
     hi_same = max(rows, key=lambda r: r["dv_same_v"])
     mid = min(rows, key=lambda r: abs(r["periods"] - 20))
     lines.append(textwrap.fill(
-        "The window is not what moves the number. The converter settles at %d steps per period and "
-        "measures at %d, and the duty is quantised to the step count, so the phase change moves it "
-        "from %.4f to %.4f - a step of %.4f of duty, which is %.1f mV at %.0f V in. A step rings, and "
-        "the ring is what the window catches: with the two phases on one grid the ripple stays between "
-        "%.3f and %.3f mV at every window from %d period to %d, a spread of %.2f%%, while with the "
-        "default mismatch it swings from %.3f to %.3f mV. The current ripple does not move either way "
-        "- %.4f A against %.4f A, against the formula's %.4f - and that is the control: it is driven "
-        "by the switch and settles inside a period, so a run whose switching is right and whose output "
-        "voltage is not is a run with a ring in it, not a run whose ripple depends on the window. So "
-        "the ring the section above measured is the integrator's own step rather than the converter's, "
-        "and the number to quote is the one on the matched grid: %.3f mV against the formula's %.3f, "
-        "%.2f%% apart. The mean is taken over the same window and catches the same ring, so this is "
-        "not the ripple column's problem alone: at a %d-period window the same converter reports %.4f V "
-        "and %.1f%% settled on the split grid and %.4f V and %.1f%% on the matched one, a %.1f mV and "
-        "%.2f point difference that is the integrator's step and not the converter's efficiency."
-        % (case["settle_steps"], case["measure_steps"], case["duty_settle"], case["duty_measure"],
-           case["duty_step"], abs(1000.0 * case["step_v"]), VIN,
-           lo_same["dv_same_v"] * 1000.0, hi_same["dv_same_v"] * 1000.0,
+        "The window is not what moves the number, and neither is the grid. The state is solved on the "
+        "period map, and the ripple then reads between %.3f and %.3f mV at every window from %d period "
+        "to %d - a spread of %.2f%% - while the same converter settled the old way swings from %.3f to "
+        "%.3f mV across the same windows. The old way is what this file used to do: start the tank at "
+        "the mean current and the mean voltage, integrate 2000 periods at %d steps per period, then "
+        "measure at %d. The ring here is 37.9 switching periods long with a Q of 3.1 at this load, so "
+        "2000 periods is not long enough to forget the start, and the settle grid quantises the duty "
+        "differently from the measure grid - a step of %.4f of duty, %.1f mV at %.0f V in - which "
+        "excites it again. The current ripple is the control: %.4f A solved against %.4f A settled, "
+        "against the formula's %.4f, because the switching was right in both runs and only the tank's "
+        "state was wrong. The mean is taken over the same window and catches the same residual, so this "
+        "was never the ripple column's problem alone: at a %d-period window the two runs report %.4f V "
+        "and %.1f%% against %.4f V and %.1f%%, a %.1f mV and %.2f point difference that was the "
+        "settle's and not the converter's."
+        % (lo_same["dv_same_v"] * 1000.0, hi_same["dv_same_v"] * 1000.0,
            first["periods"], last["periods"],
            100.0 * (hi_same["dv_same_v"] / lo_same["dv_same_v"] - 1.0),
            lo["dv_split_v"] * 1000.0, hi["dv_split_v"] * 1000.0,
+           case["settle_steps"], case["measure_steps"],
+           case["duty_step"], abs(1000.0 * case["step_v"]), VIN,
            first["di_same_a"], first["di_split_a"], first["di_closed_a"],
-           last["dv_same_v"] * 1000.0, last["dv_closed_v"] * 1000.0,
-           100.0 * (last["dv_same_v"] / last["dv_closed_v"] - 1.0),
-           mid["periods"], mid["vout_split_v"], mid["eff_split_pct"],
-           mid["vout_same_v"], mid["eff_same_pct"],
+           mid["periods"], mid["vout_same_v"], mid["eff_same_pct"],
+           mid["vout_split_v"], mid["eff_split_pct"],
            1000.0 * (mid["vout_same_v"] - mid["vout_split_v"]),
            mid["eff_same_pct"] - mid["eff_split_pct"]), width=92))
     return "\n".join(lines)

@@ -179,21 +179,21 @@ def test_with_no_drop_at_all_the_two_models_agree():
     assert abs(a["i_in_mean_a"] - b["i_in_mean_a"]) < 1e-3
 
 
-def test_the_synchronous_efficiency_converges_on_the_closed_form():
-    # the twenty-period window prints 100.15% at one amp; a hundred periods settle on the closed form
+def test_the_synchronous_efficiency_is_the_closed_form_at_every_window():
+    # this used to print 100.15% at twenty periods and be blamed on the window. It was the state: with
+    # the periodic steady state solved the window stops mattering, and the check is that it does not.
     l_h, c_f, di = design()
     duty = cv.duty(VIN, VOUT, vf_v=1.0 * RDS_LS, rds_on_ohm=RDS, i_out_a=1.0, dcr_ohm=DCR)
     loss = cv.rectifier_loss_w(1.0, duty, RDS, RDS_LS, DCR, di)
-    short = sim.run(VIN, duty, l_h, c_f, FSW, 1.0, rds_on_ohm=RDS, dcr_ohm=DCR, vf_v=0.0,
-                    steps_per_period=1000, measure_periods=20, rds_ls_ohm=RDS_LS)
-    long = sim.run(VIN, duty, l_h, c_f, FSW, 1.0, rds_on_ohm=RDS, dcr_ohm=DCR, vf_v=0.0,
-                   steps_per_period=1000, measure_periods=100, rds_ls_ohm=RDS_LS)
-    p_out = long["vout_mean_v"] * 1.0
-    eff_short = 100.0 * p_out / (VIN * short["i_in_mean_a"])
-    eff_long = 100.0 * long["vout_mean_v"] * 1.0 / (VIN * long["i_in_mean_a"])
+    runs = {mp: sim.run(VIN, duty, l_h, c_f, FSW, 1.0, rds_on_ohm=RDS, dcr_ohm=DCR, vf_v=0.0,
+                        steps_per_period=1000, measure_periods=mp, rds_ls_ohm=RDS_LS)
+            for mp in (20, 50, 100)}
+    eff = {mp: 100.0 * r["vout_mean_v"] * 1.0 / (VIN * r["i_in_mean_a"]) for mp, r in runs.items()}
+    p_out = runs[20]["vout_mean_v"] * 1.0
     closed = 100.0 * (1.0 - loss / p_out)
-    assert eff_short > 100.0, "the short window should overshoot; if it does not, this check is stale"
-    assert abs(eff_long - closed) < 0.2, (eff_long, closed)
+    assert all(e < 100.0 for e in eff.values()), eff
+    assert max(eff.values()) - min(eff.values()) < 0.02, eff
+    assert all(abs(e - closed) < 0.2 for e in eff.values()), (eff, closed)
 
 
 def test_the_synchronous_rectifier_holds_the_output_at_light_load():
@@ -265,10 +265,21 @@ def test_the_capacitors_own_ripple_does_not_move_with_its_resistance():
     assert max(caps) - min(caps) < 1e-6
 
 
-def test_the_terminal_ripple_is_the_quadrature_sum_of_charge_ripple_and_esr_term():
+def test_the_esr_term_is_a_floor_on_the_terminal_ripple_and_the_sum_is_a_ceiling():
+    # both terms are driven by the same triangular capacitor current, and the ESR term is zero where
+    # the capacitor's voltage is at an extreme, so neither the sum nor the quadrature is the answer
     r = _esr_run(0.020)
-    quadrature = math.sqrt(r["vcap_ripple_v"] ** 2 + (0.020 * r["il_ripple_a"]) ** 2)
-    assert abs(r["vout_ripple_v"] - quadrature) / quadrature < 0.05
+    esr_term = 0.020 * r["il_ripple_a"]
+    quadrature = math.sqrt(r["vcap_ripple_v"] ** 2 + esr_term ** 2)
+    assert r["vout_ripple_v"] > r["vcap_ripple_v"]
+    assert r["vout_ripple_v"] > esr_term
+    assert r["vout_ripple_v"] < r["vcap_ripple_v"] + esr_term
+    # and the quadrature sits above it too, by about a seventh at this resistance
+    assert 0.05 < (quadrature - r["vout_ripple_v"]) / r["vout_ripple_v"] < 0.30, (
+        quadrature, r["vout_ripple_v"])
+    # at 50 mOhm the ESR term dominates and the terminal ripple is it, to a thousandth
+    big = _esr_run(0.050)
+    assert abs(big["vout_ripple_v"] - 0.050 * big["il_ripple_a"]) / (0.050 * big["il_ripple_a"]) < 0.01
 
 
 def test_the_esr_loss_is_its_resistance_times_the_mean_square_capacitor_current():

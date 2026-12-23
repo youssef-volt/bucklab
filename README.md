@@ -73,20 +73,21 @@ off-time volt-seconds, and it is what the simulation reproduces.
 <!-- closed_vs_sim:start -->
 | quantity | closed form | simulation | difference |
 | --- | ---: | ---: | ---: |
-| output voltage | 5.0000 V | 4.9954 V | -0.09% |
-| inductor ripple | 0.6263 A | 0.6290 A | +0.43% |
-| output ripple | 0.01044 V | 0.02518 V | +141.27% |
+| output voltage | 5.0000 V | 4.9960 V | -0.08% |
+| inductor ripple | 0.6263 A | 0.6265 A | +0.04% |
+| output ripple | 0.01044 V | 0.01044 V | +0.06% |
 <!-- closed_vs_sim:end -->
 
-The output voltage agrees to a tenth of a percent and the inductor ripple to four tenths. The output
-ripple does not agree at all: the simulation reports 2.4 times what `dI / (8 f C)` says. That formula
-is a sizing formula - it treats the capacitor's current as a symmetric triangle into a pure
-capacitance - and it is the right number to size the capacitor with. It is not the ripple an open
-loop actually has, because the tank here is barely damped: with 35 mOhm of series resistance and this
-L and C the quality factor is about 23, and the ring the switching edges excite takes hundreds of
-periods to die. Nothing in the formula has a term for that, and nothing in the circuit damps it. The
-step table below shows the same quantity moving by a factor of two with the step size, which is the
-signature of a number that is being read off a ring rather than off a period.
+The output voltage agrees to a tenth of a percent, the inductor ripple to four hundredths and the
+output ripple to six hundredths of a percent. That last one used to read 2.4 times the formula, and
+the 2.4 was this file's own settle rather than the circuit's. `run` started the tank at the mean
+current and the mean voltage and integrated for a fixed 2000 periods; the ring here is 37.9 switching
+periods long with a Q of 3.1 at this load, so 2000 periods did not forget the start, and what the last
+period measured was whatever residual the window happened to catch. It now solves the periodic steady
+state instead - Newton on the period map, a dozen period integrations - and the ripple a period
+returns to is the formula's: 10.44 mV against 10.44, the 4.4% between them being the real duty's
+ripple (0.6265 A) against the ideal one (0.6000 A) the formula uses. The sizing formula was right; the
+simulation was not in steady state.
 
 The ideal-ripple formula `(Vin - Vout) D / (L f)` uses the ideal duty. With a diode in the return
 path the real duty is higher and the real ripple is 0.629 A where the ideal form says 0.600 A, so a
@@ -108,23 +109,31 @@ proportional to frequency, are spread over less output power.
 <!-- efficiency:start -->
 | load | output voltage | conduction | efficiency |
 | ---: | ---: | :--- | ---: |
-| 0.1 A | 8.365 V | discontinuous | 97.9% |
-| 0.2 A | 6.377 V | discontinuous | 96.5% |
-| 0.5 A | 4.993 V | continuous | 97.8% |
-| 1.0 A | 4.995 V | continuous | 95.5% |
-| 2.0 A | 4.995 V | continuous | 95.1% |
-| 3.0 A | 4.997 V | continuous | 94.1% |
+| 0.1 A | 8.376 V | discontinuous | 98.3% |
+| 0.2 A | 6.390 V | discontinuous | 96.9% |
+| 0.5 A | 4.995 V | continuous | 95.3% |
+| 1.0 A | 4.995 V | continuous | 95.2% |
+| 2.0 A | 4.996 V | continuous | 94.8% |
+| 3.0 A | 4.997 V | continuous | 94.4% |
 <!-- efficiency:end -->
 
-## The step size is not a free parameter
+## The step size, which used to decide the answer
 
 <!-- steps:start -->
 | steps per period | output voltage | inductor ripple | output ripple |
 | ---: | ---: | ---: | ---: |
-| 500 | 5.0082 V | 0.6279 A | 0.01048 V |
-| 1000 | 4.9954 V | 0.6290 A | 0.02518 V |
-| 2000 | 5.0018 V | 0.6284 A | 0.01310 V |
+| 500 | 5.0084 V | 0.6269 A | 0.01045 V |
+| 1000 | 4.9960 V | 0.6265 A | 0.01044 V |
+| 2000 | 5.0022 V | 0.6267 A | 0.01045 V |
 <!-- steps:end -->
+
+The three step sizes report the same ripple, 10.44 mV, and the same current ripple to four figures.
+They did not before: the state was settled at 400 steps per period and measured at 1000, the two grids
+quantise the duty differently, and the run was measuring a step response rather than a period. With
+the state solved on the measure grid the step size buys accuracy rather than a different answer. The
+mean output voltage still moves a little - 5.0084, 4.9960 and 5.0022 V - because the duty is quantised
+to 1/500 of a period at the coarsest setting, and that is a difference in the converter being
+simulated rather than an artefact of how it was simulated.
 
 ## The diode's drop, run as a circuit rather than as arithmetic
 
@@ -144,30 +153,30 @@ only in what the off-time conduction costs.
 <!-- rectifier:start -->
 | load | diode: output | diode: inductor min | synchronous: output | synchronous: inductor min | conduction loss, diode | conduction loss, synchronous | saving |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 0.5 A | 4.993 V | +0.185 A | 5.002 V | +0.198 A | 0.119 W | 0.008 W | 0.111 W |
-| 1.0 A | 4.995 V | +0.686 A | 4.998 V | +0.699 A | 0.250 W | 0.030 W | 0.219 W |
-| 2.0 A | 4.995 V | +1.686 A | 5.005 V | +1.699 A | 0.544 W | 0.118 W | 0.427 W |
-| 3.0 A | 4.997 V | +2.684 A | 5.000 V | +2.699 A | 0.886 W | 0.264 W | 0.622 W |
+| 0.5 A | 4.995 V | +0.186 A | 5.001 V | +0.200 A | 0.119 W | 0.008 W | 0.111 W |
+| 1.0 A | 4.995 V | +0.687 A | 4.999 V | +0.700 A | 0.250 W | 0.030 W | 0.219 W |
+| 2.0 A | 4.996 V | +1.687 A | 5.006 V | +1.699 A | 0.544 W | 0.118 W | 0.427 W |
+| 3.0 A | 4.997 V | +2.687 A | 5.000 V | +2.699 A | 0.886 W | 0.264 W | 0.622 W |
 <!-- rectifier:end -->
 
-The efficiency column is absent for a reason worth keeping. Run at the twenty-period window the other
-tables use, the synchronous circuit's efficiency comes out at 100.15% at one amp, which is impossible.
-It is the window, not the circuit: at that load the whole conduction loss is 0.03 W, and the average
-has not settled. Lengthening the window shows it converging on the closed form:
+The efficiency column is absent for a reason worth keeping. Settled from a mean current, the
+synchronous circuit's efficiency at one amp came out at 100.15%, which is impossible, and this file
+blamed the twenty-period window. It was not the window. The run was not in the periodic steady state,
+and at this load the whole conduction loss is 0.03 W, so a residual in the tank is worth more than the
+loss being measured. With the state solved the window stops mattering:
 
 <!-- rectifier_res:start -->
 | periods averaged | output voltage | input current | efficiency | closed form |
 | ---: | ---: | ---: | ---: | ---: |
-| 20 | 4.9983 V | 0.41589 A | 100.15% | 99.40% |
-| 50 | 4.9999 V | 0.41842 A | 99.58% | 99.40% |
-| 100 | 4.9984 V | 0.41883 A | 99.45% | 99.40% |
+| 20 | 4.9988 V | 0.41937 A | 99.33% | 99.40% |
+| 50 | 4.9988 V | 0.41937 A | 99.33% | 99.40% |
+| 100 | 4.9988 V | 0.41937 A | 99.33% | 99.40% |
 <!-- rectifier_res:end -->
 
-So the twenty-period efficiency is good to about a point at this loss level, which is fine for the
-diode, whose loss is eight times larger, and not fine for a converter whose loss is four percent of
-its output. The saving column above is the closed form, which does not depend on the input-current
-average at all; the efficiency of the synchronous case is published here at a hundred periods and
-nowhere else.
+All three windows agree to 0.01 of a point, and the closed form sits 0.07 above them: the model
+charges the off-time conduction as a resistance times the mean square current, and the closed form as
+a resistance times a mean. The lesson is the one the ripple sections repeat - a twenty-period average
+is only as good as the state it starts from - and here the average was never what was wrong.
 
 
 
@@ -181,18 +190,18 @@ so a peak that saturates the core grows the ripple that saturates it further:
 <!-- saturation:start -->
 | load | saturation current | output voltage | current ripple | peak current |
 | ---: | ---: | ---: | ---: | ---: |
-| 2 A | linear | 4.992 V | 0.629 A | 2.315 A |
-| 2 A | 5.0 A | 4.992 V | 0.734 A | 2.376 A |
-| 2 A | 3.5 A | 4.991 V | 0.846 A | 2.443 A |
-| 2 A | 3.0 A | 4.990 V | 0.928 A | 2.493 A |
-| 3 A | linear | 5.000 V | 0.628 A | 3.312 A |
-| 3 A | 5.0 A | 5.002 V | 0.853 A | 3.424 A |
-| 3 A | 3.5 A | 5.003 V | 1.086 A | 3.549 A |
-| 3 A | 3.0 A | 5.003 V | 1.252 A | 3.645 A |
-| 4 A | linear | 5.007 V | 0.628 A | 4.312 A |
-| 4 A | 5.0 A | 5.010 V | 1.026 A | 4.511 A |
-| 4 A | 3.5 A | 5.010 V | 1.442 A | 4.745 A |
-| 4 A | 3.0 A | 5.009 V | 1.744 A | 4.932 A |
+| 2 A | linear | 4.993 V | 0.626 A | 2.313 A |
+| 2 A | 5.0 A | 4.993 V | 0.728 A | 2.370 A |
+| 2 A | 3.5 A | 4.993 V | 0.834 A | 2.431 A |
+| 2 A | 3.0 A | 4.993 V | 0.910 A | 2.476 A |
+| 3 A | linear | 5.000 V | 0.626 A | 3.313 A |
+| 3 A | 5.0 A | 5.000 V | 0.853 A | 3.437 A |
+| 3 A | 3.5 A | 5.000 V | 1.092 A | 3.574 A |
+| 3 A | 3.0 A | 5.000 V | 1.262 A | 3.675 A |
+| 4 A | linear | 5.007 V | 0.626 A | 4.313 A |
+| 4 A | 5.0 A | 5.007 V | 1.029 A | 4.532 A |
+| 4 A | 3.5 A | 5.007 V | 1.453 A | 4.776 A |
+| 4 A | 3.0 A | 5.007 V | 1.758 A | 4.960 A |
 <!-- saturation:end -->
 
 The output voltage is the column that does not move: 5.007 V at 4 A with a linear inductor, 5.009 V
@@ -229,27 +238,30 @@ load sees is `vc + ESR (iL - iout)` and the current through it dissipates `ESR i
 <!-- esr:start -->
 | load | capacitor ESR | output ripple | capacitor's own ripple | ESR term | ESR loss | efficiency | share of the loss |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 0.5 A | 0 mOhm | 32.91 mV | 32.91 mV | 0.00 mV | 0.00 mW | 97.37% | 0.00% |
-| 0.5 A | 5 mOhm | 33.04 mV | 32.91 mV | 3.15 mV | 0.16 mW | 97.37% | 0.24% |
-| 0.5 A | 10 mOhm | 33.45 mV | 32.91 mV | 6.31 mV | 0.33 mW | 97.37% | 0.49% |
-| 0.5 A | 20 mOhm | 35.07 mV | 32.91 mV | 12.61 mV | 0.66 mW | 97.37% | 0.97% |
-| 0.5 A | 50 mOhm | 43.98 mV | 32.91 mV | 31.53 mV | 1.64 mW | 97.37% | 2.43% |
-| 2.0 A | 0 mOhm | 31.22 mV | 31.22 mV | 0.00 mV | 0.00 mW | 95.39% | 0.00% |
-| 2.0 A | 5 mOhm | 31.36 mV | 31.22 mV | 3.15 mV | 0.16 mW | 95.39% | 0.03% |
-| 2.0 A | 10 mOhm | 31.76 mV | 31.22 mV | 6.29 mV | 0.33 mW | 95.39% | 0.07% |
-| 2.0 A | 20 mOhm | 33.37 mV | 31.22 mV | 12.59 mV | 0.65 mW | 95.39% | 0.14% |
-| 2.0 A | 50 mOhm | 42.26 mV | 31.22 mV | 31.46 mV | 1.63 mW | 95.39% | 0.34% |
+| 0.5 A | 0 mOhm | 10.45 mV | 10.45 mV | 0.00 mV | 0.00 mW | 95.31% | 0.00% |
+| 0.5 A | 5 mOhm | 10.69 mV | 10.45 mV | 3.14 mV | 0.16 mW | 95.31% | 0.13% |
+| 0.5 A | 10 mOhm | 11.41 mV | 10.45 mV | 6.27 mV | 0.33 mW | 95.31% | 0.27% |
+| 0.5 A | 20 mOhm | 14.28 mV | 10.45 mV | 12.54 mV | 0.66 mW | 95.31% | 0.53% |
+| 0.5 A | 50 mOhm | 31.37 mV | 10.45 mV | 31.36 mV | 1.64 mW | 95.31% | 1.33% |
+| 2.0 A | 0 mOhm | 10.44 mV | 10.44 mV | 0.00 mV | 0.00 mW | 94.92% | 0.00% |
+| 2.0 A | 5 mOhm | 10.68 mV | 10.44 mV | 3.13 mV | 0.16 mW | 94.92% | 0.03% |
+| 2.0 A | 10 mOhm | 11.40 mV | 10.44 mV | 6.26 mV | 0.33 mW | 94.92% | 0.06% |
+| 2.0 A | 20 mOhm | 14.26 mV | 10.44 mV | 12.53 mV | 0.65 mW | 94.92% | 0.12% |
+| 2.0 A | 50 mOhm | 31.33 mV | 10.44 mV | 31.32 mV | 1.64 mW | 94.92% | 0.31% |
 
-At 2.0 A the capacitor's own charge ripple is 31.22 mV and does not move with its
-resistance; the terminal ripple goes from 31.22 to 42.26 mV across the sweep, so at 50 mOhm
-the ESR term is 31.46 mV - three times the design's own 10 mV budget, from a part that is
-supposed to be the filter. The two do not add: the ESR term is in quadrature with the charge
-ripple, which is why the column is not the sum of the two before it. The loss is the other
-half and it is not the one to worry about: 1.63 mW at 50 mOhm is 0.34% of everything the
-converter loses, and the efficiency column does not move at all across the sweep. So the
-Limits' claim that a missing ESR makes the efficiency table optimistic is wrong at this
-scale, and the same missing term is the one that decides whether the part meets its ripple
-spec.
+At 2.0 A the capacitor's own charge ripple is 10.44 mV and does not move with its
+resistance; the terminal ripple goes from 10.44 to 31.33 mV across the sweep, so at 50 mOhm
+the ESR term is 31.32 mV - three times the design's own 10 mV budget, from a part that is
+supposed to be the filter. The two do not add, and not in quadrature either: both are driven
+by the same triangular capacitor current, in phase, and the ESR term is zero exactly where
+the capacitor's voltage is at an extreme, so the peaks never coincide. At 20 mOhm the charge
+ripple is 10.44 mV, the ESR term 12.53 mV, their sum 22.97 and their quadrature 16.31, and
+the terminal ripple is 14.26 - the sum overstates it by 61% and the quadrature by 14%. The
+loss is the other half and it is not the one to worry about: 1.64 mW at 50 mOhm is 0.31% of
+everything the converter loses, and the efficiency column does not move at all across the
+sweep. So the Limits' claim that a missing ESR makes the efficiency table optimistic is
+wrong at this scale, and the same missing term is the one that decides whether the part
+meets its ripple spec.
 <!-- esr:end -->
 
 ## The gap between the switches, and what it costs
@@ -267,13 +279,13 @@ duration of the gap, twice a period.
 <!-- dead_time:start -->
 | load | dead time | output | sag | sag, closed form | body-diode loss | loss, closed form | efficiency |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 2.00 A |   0 ns | 5.2211 V | 0.0000 V | 0.0000 V | 0.00 mW | 0.00 mW | 98.80% |
-| 2.00 A | 100 ns | 4.6877 V | 0.5334 V | 0.5080 V | 112.08 mW | 112.00 mW | 97.56% |
-| 2.00 A | 200 ns | 4.1544 V | 1.0667 V | 1.0160 V | 224.21 mW | 224.00 mW | 96.04% |
-| 0.05 A | 100 ns | 5.2292 V | 0.0000 V | 0.5080 V | 15.69 mW | 2.80 mW | 64.63% |
+| 2.00 A |   0 ns | 5.2212 V | 0.0000 V | 0.0000 V | 0.00 mW | 0.00 mW | 98.81% |
+| 2.00 A | 100 ns | 4.6876 V | 0.5336 V | 0.5080 V | 112.06 mW | 112.00 mW | 97.58% |
+| 2.00 A | 200 ns | 4.1540 V | 1.0672 V | 1.0160 V | 224.11 mW | 224.00 mW | 96.07% |
+| 0.05 A | 100 ns | 5.2305 V | 0.0000 V | 0.5080 V | 15.70 mW | 2.80 mW | 66.57% |
 
 At 2.0 A a 200 ns gap costs 1.067 V of output - 20.4% of the rail, in an open loop that has
-nothing to correct it - and 224 mW in the body diode, which is 2.8 points of efficiency.
+nothing to correct it - and 224 mW in the body diode, which is 2.7 points of efficiency.
 Both are closed form and both are reproduced here: the sag is the on-voltage times the
 fraction of the period the high side is not on, and the loss is the diode's drop times the
 current times the fraction it carries it. The two closed forms are in the columns beside the
@@ -282,7 +294,7 @@ simulation for that reason.
 The light-load row is the one that does not follow. At 0.05 A the same gap barely moves the
 output at all - 0.0000 V against 0.0000 - because the inductor current reverses inside the
 gap, so it is the high-side body diode that carries it and the missing on-time is handed
-back. The efficiency, though, goes from 64.63% to 64.63%: the loss is a fixed 15.7 mW and
+back. The efficiency, though, goes from 66.57% to 66.57%: the loss is a fixed 15.7 mW and
 the output is 0.3 W, so the same gap that costs a heavy load a point of efficiency costs a
 light one a third of its converter.
 <!-- dead_time:end -->
@@ -309,14 +321,14 @@ python3 -c "import bench; print(bench.rr_markdown(bench.rr_sweep()))"
 <!-- rr:start -->
 | reverse recovery charge | recovery loss at 2 A | efficiency at 2 A | body-diode loss |
 | ---: | ---: | ---: | ---: |
-| 0 nC | 0.0 mW | 97.80% | 111.6 mW |
-| 5 nC | 24.0 mW | 97.55% | 111.6 mW |
-| 10 nC | 48.0 mW | 97.31% | 111.6 mW |
-| 20 nC | 96.0 mW | 96.82% | 111.6 mW |
-| 50 nC | 240.0 mW | 95.40% | 111.6 mW |
+| 0 nC | 0.0 mW | 97.39% | 112.0 mW |
+| 5 nC | 24.0 mW | 97.15% | 112.0 mW |
+| 10 nC | 48.0 mW | 96.90% | 112.0 mW |
+| 20 nC | 96.0 mW | 96.42% | 112.0 mW |
+| 50 nC | 240.0 mW | 95.01% | 112.0 mW |
 
 At 400 kHz and 12 V in, the recovery loss is 240.0 mW at 50 nC and 24.0 mW at 5 nC, which
-takes the efficiency at 2 A from 97.80% to 95.40%. It is a fixed cost per cycle rather than
+takes the efficiency at 2 A from 97.39% to 95.01%. It is a fixed cost per cycle rather than
 a fraction of the load, so the same charge costs the same watts at 100 mA as at 2 A, and it
 is the light-load end where that matters.
 <!-- rr:end -->
@@ -486,20 +498,21 @@ known direction, and each is a candidate for the next improvement.
   load exactly as the drops say it should, and there is no compensation to hide it.
 - Efficiency is computed from the input current the switch actually draws, not from an input filter,
   so it excludes the input capacitor's ripple current and any loss ahead of it.
-- The twenty-period window every other table averages over is worth about a point of efficiency at a
-  loss of 0.03 W, which is enough to print an impossible 100.15%. The synchronous efficiency is
-  therefore quoted at a hundred periods and nowhere else; the diode's loss is large enough that the
-  short window is fine for it.
-- The output ripple the simulation reports was quoted apart from the sizing formula, and the section
-  below says why that was the wrong pair to compare: the spread is the integrator's own step between
-  settling at 400 steps per period and measuring at 1000, which moves the duty by 0.0010 and rings the
-  tank - 9.83 to 25.18 mV against the formula's 10.00, and 10.42 to 10.52 mV when both phases share a
-  grid. One grid for both phases is the fix and it is not in yet. The converter's own ring is
-  priced now (`ring_rows`, the section above): 10.5 kHz, which is 37.9 switching periods per cycle,
-  with Q set by the load - 6.21 at 1 A, 3.11 at 2 A, 1.55 at 4 A - so it outlives every window in
-  this file but the longest, and a 20-period peak-to-peak is a fraction of a ring rather than a
-  ripple. What is still absent is the ring's amplitude in the waveform, which is what a trace would
-  have to resolve to measure it.
+- The twenty-period window every other table averages over printed an impossible 100.15% for the
+  synchronous circuit, which this file used to blame on the window. It was the state: settled from a
+  mean current the run was not in the periodic steady state, and at that load a residual in the tank is
+  worth more than the 0.03 W being measured. With the state solved the twenty-period average is the
+  closed form to 0.07 of a point, so the synchronous efficiency is quoted with every other table.
+- The output ripple the simulation reports was quoted apart from the sizing formula. It is not apart:
+  `run` solves the periodic steady state on the measure grid (Newton on the period map) instead of
+  settling from a mean current for a fixed 2000 periods, and the ripple a period returns to is
+  10.44 mV against the formula's 10.44 - the 4.4% between them being the real duty's ripple against
+  the ideal one. Settled the old way the same converter ran from 9.83 to 25.18 mV across the
+  measurement windows, and that spread was the settle and not the circuit. The converter's own ring is
+  real and is priced (`ring_rows`, the section above): 10.5 kHz, 37.9 switching periods per cycle,
+  with Q set by the load - 6.21 at 1 A, 3.11 at 2 A, 1.55 at 4 A. It is a transient the switching
+  edges excite rather than something a steady-state peak-to-peak contains, and its amplitude in the
+  waveform is still absent here, which is what a trace would have to resolve to measure it.
 
 ## The input capacitor's loss, which the efficiency column does not charge
 
@@ -544,18 +557,19 @@ What is still outside it: the capacitor's own dielectric loss, which at 400 kHz 
 tangent of a couple of per cent against a ripple of tens of millivolts - microwatts, not milliwatts -
 and the capacitor's self-heating, which needs a thermal resistance nobody here measures.
 
-## The ripple the simulation reports, which is the integrator's step and not a window
+## The ripple the simulation reports, which was the settle and not a window
 
-The Limits end the list with a pair of numbers that were never reconciled: the simulation's output
-ripple "includes the tank's residual ring, which the sizing formula has no term for", so "the design
-number is the formula; the simulation's ripple is what an undamped open loop does, and the two are
-quoted apart rather than reconciled".
+This section was written to reconcile a pair of numbers the Limits had given up on: the simulation's
+output ripple carried the tank's residual ring, "which the sizing formula has no term for", and the two
+were "quoted apart rather than reconciled". Both of those sentences are gone from the Limits now,
+because the reconciliation came out differently from how it looked: there was nothing wrong with the
+formula, and the simulation was measuring the settle rather than the circuit.
 
-Reconciling them comes out against the simulation at first: the current ripple is driven by the switch
+Reconciling them came out against the simulation at first: the current ripple is driven by the switch
 and settles inside one period, so it is the same number whatever window is taken, while the voltage
-ripple is a peak-to-peak over a window and moves with the window. The same design, the same converter,
-only the number of periods averaged changes - and the table below is what made this file say the spread
-was the converter's ring.
+ripple is a peak-to-peak over a window and moved with the window - and the table below is what made
+this file say the spread was the converter's ring. It was not. With the state solved the voltage ripple
+is the same number in every row too.
 
 ```bash
 python3 -c "import bench; print(bench.ripple_window_markdown(bench.ripple_window_rows()))"
@@ -564,71 +578,70 @@ python3 -c "import bench; print(bench.ripple_window_markdown(bench.ripple_window
 <!-- ripple_window:start -->
 | window, periods | output ripple, simulated | the formula | simulated over formula | current ripple, simulated | the formula |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 5 | 9.83 mV | 10.00 mV | 0.98 | 0.6274 A | 0.6000 A |
-| 10 | 15.13 mV | 10.00 mV | 1.51 | 0.6264 A | 0.6000 A |
-| 20 | 25.18 mV | 10.00 mV | 2.52 | 0.6290 A | 0.6000 A |
-| 40 | 10.20 mV | 10.00 mV | 1.02 | 0.6276 A | 0.6000 A |
-| 80 | 10.01 mV | 10.00 mV | 1.00 | 0.6273 A | 0.6000 A |
-| 160 | 13.06 mV | 10.00 mV | 1.31 | 0.6267 A | 0.6000 A |
-| 320 | 19.38 mV | 10.00 mV | 1.94 | 0.6260 A | 0.6000 A |
+| 5 | 10.44 mV | 10.00 mV | 1.04 | 0.6265 A | 0.6000 A |
+| 10 | 10.44 mV | 10.00 mV | 1.04 | 0.6265 A | 0.6000 A |
+| 20 | 10.44 mV | 10.00 mV | 1.04 | 0.6265 A | 0.6000 A |
+| 40 | 10.44 mV | 10.00 mV | 1.04 | 0.6265 A | 0.6000 A |
+| 80 | 10.44 mV | 10.00 mV | 1.04 | 0.6265 A | 0.6000 A |
+| 160 | 10.44 mV | 10.00 mV | 1.04 | 0.6265 A | 0.6000 A |
+| 320 | 10.44 mV | 10.00 mV | 1.04 | 0.6265 A | 0.6000 A |
 
-The current ripple is the same number in every row - 0.6274 A against the formula's 0.6000,
+The current ripple is the same number in every row - 0.6265 A against the formula's 0.6000,
 whatever window is taken - because it is driven by the switch and settles inside one period.
-The voltage ripple is not: the same converter, the same design, and the peak-to-peak over
-the window runs from 9.83 mV to 25.18 mV depending only on how many periods are averaged,
-and the formula says 10.00 mV. So the design number is the formula and the simulated ripple
-is a measurement that has to be quoted with its window - but the next section shows that the
-window is not what the spread comes from, and that the ring is the integrator's own.
+So is the voltage ripple, now that the run starts in the periodic steady state: 10.44 mV at
+every window from 5 periods to 320, against the formula's 10.00 mV. The 4.44% between them
+is the real duty's ripple, 0.6265 A, against the ideal 0.6000 A the formula uses, and not a
+term the formula is missing. Settled from a mean current the same converter ran from 9.83 mV
+to 25.18 mV across these windows, which is what this file used to report and what the next
+section is about.
 <!-- ripple_window:end -->
 ```
 
-That was the wrong pair of things to compare. The spread is not the converter's ring: it is the
-integrator's own step. `run` settles at 400 steps per period and measures at 1000, and the duty is
-quantised to the step count, so the change of phase moves the duty from 0.4400 to 0.4390 - a step of
-0.0010, which is 12 mV at 12 V in, into an LC tank. A step rings, and the window then decides how much
-of that ring it catches. Run the same converter with both phases on one grid and the ripple stops
-moving with the window at all.
+That was the wrong pair of things to compare. The spread was neither the converter's ring nor the
+window: it was the run not being in steady state. The state was settled at 400 steps per period and
+measured at 1000, the two grids quantise the duty differently - 0.4400 against 0.4390, a step of
+0.0010 of duty, 12 mV at 12 V in, straight into the tank - and the settle was only 2000 periods
+against a ring 37.9 periods long. The table below runs the same converter twice: once with the state
+solved on the period map, once settled the old way.
 
 ```bash
 python3 -c "import bench; print(bench.ripple_step_markdown(bench.ripple_step_rows()))"
 ```
 ```
 <!-- ripple_step:start -->
-| window, periods | ripple, settle and measure on one grid | ripple, settle at 400 steps and measure at 1000 | current ripple, one grid | current ripple, split grids | the formula |
+| window, periods | ripple, state solved on the period map | ripple, settled from a mean current at 400 steps | current ripple, solved | current ripple, settled | the formula |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | 10.424 mV | 10.327 mV | 0.6267 A | 0.6277 A | 10.000 mV |
-| 5 | 10.523 mV | 9.834 mV | 0.6282 A | 0.6274 A | 10.000 mV |
-| 20 | 10.463 mV | 25.184 mV | 0.6273 A | 0.6290 A | 10.000 mV |
-| 80 | 10.493 mV | 10.012 mV | 0.6278 A | 0.6273 A | 10.000 mV |
-| 320 | 10.491 mV | 19.380 mV | 0.6277 A | 0.6260 A | 10.000 mV |
+| 1 | 10.444 mV | 10.327 mV | 0.6265 A | 0.6277 A | 10.000 mV |
+| 5 | 10.444 mV | 9.834 mV | 0.6265 A | 0.6274 A | 10.000 mV |
+| 20 | 10.444 mV | 25.184 mV | 0.6265 A | 0.6290 A | 10.000 mV |
+| 80 | 10.444 mV | 10.012 mV | 0.6265 A | 0.6273 A | 10.000 mV |
+| 320 | 10.444 mV | 19.380 mV | 0.6265 A | 0.6260 A | 10.000 mV |
 
-The window is not what moves the number. The converter settles at 400 steps per period and
-measures at 1000, and the duty is quantised to the step count, so the phase change moves it
-from 0.4400 to 0.4390 - a step of -0.0010 of duty, which is 12.0 mV at 12 V in. A step
-rings, and the ring is what the window catches: with the two phases on one grid the ripple
-stays between 10.424 and 10.523 mV at every window from 1 period to 320, a spread of 0.95%,
-while with the default mismatch it swings from 9.834 to 25.184 mV. The current ripple does
-not move either way - 0.6267 A against 0.6277 A, against the formula's 0.6000 - and that is
-the control: it is driven by the switch and settles inside a period, so a run whose
-switching is right and whose output voltage is not is a run with a ring in it, not a run
-whose ripple depends on the window. So the ring the section above measured is the
-integrator's own step rather than the converter's, and the number to quote is the one on the
-matched grid: 10.491 mV against the formula's 10.000, 4.91% apart. The mean is taken over
-the same window and catches the same ring, so this is not the ripple column's problem alone:
-at a 20-period window the same converter reports 4.9954 V and 95.2% settled on the split
-grid and 4.9959 V and 94.8% on the matched one, a 0.5 mV and -0.43 point difference that is
-the integrator's step and not the converter's efficiency.
+The window is not what moves the number, and neither is the grid. The state is solved on the
+period map, and the ripple then reads between 10.444 and 10.444 mV at every window from 1
+period to 320 - a spread of 0.00% - while the same converter settled the old way swings from
+9.834 to 25.184 mV across the same windows. The old way is what this file used to do: start
+the tank at the mean current and the mean voltage, integrate 2000 periods at 400 steps per
+period, then measure at 1000. The ring here is 37.9 switching periods long with a Q of 3.1
+at this load, so 2000 periods is not long enough to forget the start, and the settle grid
+quantises the duty differently from the measure grid - a step of -0.0010 of duty, 12.0 mV at
+12 V in - which excites it again. The current ripple is the control: 0.6265 A solved against
+0.6277 A settled, against the formula's 0.6000, because the switching was right in both runs
+and only the tank's state was wrong. The mean is taken over the same window and catches the
+same residual, so this was never the ripple column's problem alone: at a 20-period window
+the two runs report 4.9960 V and 94.9% against 4.9954 V and 95.2%, a 0.7 mV and -0.37 point
+difference that was the settle's and not the converter's.
 <!-- ripple_step:end -->
 ```
 
-So the design number is the formula, and the simulated ripple was a number with no claim behind it -
-but not for the reason this file gave. The converter's own ring is real and nothing here measures it;
-what the window was catching is the integrator's step, which also moves the mean output voltage and
-the efficiency computed from it, by 0.43 points at 2 A. The fix is one grid for both phases and it is
-not in yet: settling at the measuring step multiplies the settle time of every table in this file by
-2.5, so it is a change to make deliberately rather than in passing. Until then the number to trust is
-the matched-grid column here, and every table that quotes `vout_ripple_v`, `vout_mean_v` or an
-efficiency carries the ring at the size this table shows.
+So the design number is the formula, and the simulated ripple is that number too. What the window was
+catching was not the circuit's ring but the settle: a fixed 2000 periods started from a mean current,
+against a ring 37.9 periods long, with the duty quantised differently in the settle and in the
+measurement. The converter's own ring is real - the section below prices it, and nothing here measures
+its amplitude - but it is a transient the switching edges excite, not something a steady-state
+peak-to-peak contains. The fix was not one grid for both phases, which would have multiplied the settle
+time of every table by 2.5: it was solving the periodic steady state, which made every table in this
+file faster, because a dozen period integrations replace two thousand.
 
 ## The converter's own ring, which is 38 switching periods long and outlives every window here
 

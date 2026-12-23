@@ -28,6 +28,7 @@ def run(vin_v: float, duty_v: float, inductance_h: float, capacitance_f: float, 
         i_out_a: float, rds_on_ohm: float = 0.0, dcr_ohm: float = 0.0, vf_v: float = 0.0,
         settle_periods: int = 2000, settle_steps: int = 400, measure_periods: int = 20,
         steps_per_period: int = 1000, trace: bool = False, rds_ls_ohm: float | None = None,
+        solve_steady: bool = True,
         l_sat_a: float | None = None, c_esr_ohm: float = 0.0,
         dead_time_s: float = 0.0, dead_time_high_s: float | None = None,
         body_diode_vf_v: float = 0.7, q_rr_c: float = 0.0):
@@ -160,7 +161,55 @@ def run(vin_v: float, duty_v: float, inductance_h: float, capacitance_f: float, 
             il, vc = advance(il, vc, on, dt, dead)
         return il, vc
 
-    il, vc = integrate((il, vc), settle_periods, settle_steps)
+    def one_period(state, n_steps):
+        il_s, vc_s = state
+        h = period / n_steps
+        phase = phases(n_steps)
+        for i in range(n_steps):
+            on, dead = split(phase(i))
+            il_s, vc_s = advance(il_s, vc_s, on, h, dead)
+        return il_s, vc_s
+
+    def periodic_state(n_steps, iters=12, tol=1e-11):
+        """The state a period returns to, by Newton on the period map.
+
+        Settling into it instead is what made the step size decide the answer: the tank ring is
+        barely damped (no ESR on the capacitor), so a zero-state start still carries a residual after
+        thousands of periods, and whichever residual a fixed settle window catches is what the last
+        period then measures. Solving the map removes the transient rather than waiting it out.
+        """
+        s = [il, vc]
+        for _ in range(iters):
+            p = one_period(s, n_steps)
+            f = [p[0] - s[0], p[1] - s[1]]
+            if abs(f[0]) < tol and abs(f[1]) < tol:
+                return s, True
+            ei = 1e-7 * max(1.0, abs(s[0]))
+            ev = 1e-7 * max(1.0, abs(s[1]))
+            pi = one_period((s[0] + ei, s[1]), n_steps)
+            pv = one_period((s[0], s[1] + ev), n_steps)
+            a11 = (pi[0] - p[0]) / ei - 1.0
+            a21 = (pi[1] - p[1]) / ei
+            a12 = (pv[0] - p[0]) / ev
+            a22 = (pv[1] - p[1]) / ev - 1.0
+            det = a11 * a22 - a12 * a21
+            if det == 0.0:
+                return s, False
+            d0 = (a22 * f[0] - a12 * f[1]) / det
+            d1 = (-a21 * f[0] + a11 * f[1]) / det
+            s = [s[0] - d0, s[1] - d1]
+            if abs(d0) < tol and abs(d1) < tol:
+                return s, True
+        return s, False
+
+    steady_solved = False
+    if solve_steady:
+        solved, ok = periodic_state(steps_per_period)
+        if ok:
+            il, vc = solved
+            steady_solved = True
+    if not steady_solved:
+        il, vc = integrate((il, vc), settle_periods, settle_steps)
 
     n_steps = steps_per_period
     dt = period / n_steps
@@ -210,6 +259,7 @@ def run(vin_v: float, duty_v: float, inductance_h: float, capacitance_f: float, 
         "dcm": il_lo <= 1e-9,
         "settle_periods": settle_periods,
         "settle_steps": settle_steps,
+        "steady_solved": steady_solved,
         "steps_per_period": steps_per_period,
         "measured_periods": measure_periods,
         "dead_time_s": dead_time_s, "dead_time_high_s": dead_hi_s,
