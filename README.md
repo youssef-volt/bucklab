@@ -440,6 +440,67 @@ snubber took the same 10 nH ring from 20.4 V to 12.7 V for 6 mW, at any load; a 
 of the node's capacitance for a hundredth of the loss - the slew is the right tool when the load is
 light and the loss budget is dominated by something else, and the wrong one here.
 
+## The loop, which the duty never had, and what it cannot fix
+
+Every table above runs the duty open loop, and the Limits say so and stop there: the output sags with
+load by exactly the drops, and there is no compensation to hide it. A loop is a compensator on the
+output voltage, and what the compensator can be is set by the tank rather than by a designer. The tank
+is L against C with a double pole at `1 / (2 pi sqrt(L C))` = 10.5 kHz, where the phase is already 180
+degrees down, and a single-zero (proportional plus integral) compensator has no roll-off there - so
+the crossover is bounded below by how fast the loop has to be and above by the gain it leaves at the
+resonance. The rows are a target crossover each, run on an averaged model of the same converter, with
+a 1.8 A load step and the open-loop row as the control.
+
+```bash
+python3 -c "from bucklab import converter as cv; print(cv.loop_markdown(cv.loop_rows()))"
+```
+```
+<!-- loop:start -->
+| the loop | the gain it needs | where it crosses | its phase margin | the loop gain at the tank's resonance | the step's excursion | back inside 1% at | the error it is left with |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| open loop | - | - | - | - | 1214 mV | never | -52.3 mV |
+| 20 Hz | 0.0006 | 20 Hz | 90 deg | 0.24 | 1210 mV | 0.60 ms | -4.18 mV |
+| 50 Hz | 0.0016 | 50 Hz | 91 deg | 0.61 | 1204 mV | 0.50 ms | -0.10 mV |
+| 100 Hz | 0.0032 | 100 Hz | 92 deg | 1.21 | 1195 mV | 0.41 ms | -0.00 mV |
+| 200 Hz | 0.0063 | 200 Hz | 94 deg | 2.42 | 1178 mV | 0.40 ms | -0.00 mV |
+| 500 Hz | 0.0155 | 500 Hz | 101 deg | 5.95 | 1132 mV | 0.38 ms | 0.00 mV |
+
+The open-loop row is the control, and it is the arithmetic the rest of this file quotes: the
+error it is left with, -52.3 mV, is the steady-state drop to the half millivolt the step's
+own ring leaves, and it never comes back. The first thing the loop does not change is the
+excursion. A 1.8 A step lands on a tank whose characteristic impedance is sqrt(L/C) = 0.80
+ohm, so it is a volt before any compensator moves, and the column is between 1132 and 1210
+mV at every crossover here - twenty times the steady-state drop the tables quote, which is
+the difference between the number a design is sized on and the number the load presents.
+What the loop buys is everything after the peak: the recovery from 0.60 ms at 20 Hz to 0.38
+ms at 500 Hz, and the steady-state error from -4.2 mV to 0.00, which is the integrator
+arriving. The price is the column beside the phase margin: a PI has no roll-off at the
+tank's 10.5 kHz, so its gain there rises with the crossover, and at 500 Hz it is 6.0 - a
+number this averaged model does not resolve and a switching model would have to.
+
+What is still outside it: this is an averaged model, so there is no switching ripple, no
+sampling, no duty limit below 95 per cent and no compensation of the tank's own ring - the
+loop is designed to stay out of its way rather than to damp it, which is what a voltage-mode
+loop with one zero can do.
+<!-- loop:end -->
+```
+
+The control is what makes the rest readable, and it took a corrected model to get: the open-loop row
+has to leave the arithmetic drop the tables quote, 52.9 mV, and an earlier version of this section
+read 109 because the series resistance was charged twice - once in the inductor's loop and once again
+in the terminal relation. With the resistance in the loop only, the row reads 52.3 mV, the half
+millivolt being the step's own ring, and the section's other numbers are the ones it should have had.
+
+What the loop does not fix is the excursion. A 1.8 A step lands on a tank whose characteristic
+impedance is `sqrt(L/C)` = 0.80 ohm, so it is a volt before any compensator moves, and the peak is
+between 1.13 and 1.21 V at every crossover here - twenty times the steady-state drop. That is the
+difference between the number a design is sized on and the number the load presents. What the loop
+buys is everything after the peak: the recovery from 0.60 ms at 20 Hz to 0.38 ms at 500 Hz, and the
+steady-state error from -4.2 mV to nothing, which is the integrator arriving. The price is the gain at
+the tank's resonance, which rises with the crossover because a PI has nothing to roll it off: 0.24 at
+20 Hz and 5.95 at 500. This averaged model does not resolve whether that is stable with the switching
+in it, and it says so rather than claiming the loop is.
+
 ## Limits
 
 These are the assumptions the model stops at. Each is a place where the numbers above are wrong in a
@@ -494,8 +555,14 @@ known direction, and each is a candidate for the next improvement.
   ceramic's 10 mOhm and 48.7 mW at an electrolytic's 50, which is 0.10 and 0.49 points of the
   efficiency the tables quote. Small, but it is a loss the supply does not see and the efficiency
   column does not charge.
-- The feedback loop is not modelled. The duty is fixed open loop, so the output voltage sags with
-  load exactly as the drops say it should, and there is no compensation to hide it.
+- The feedback loop is priced in the section below rather than absent (`loop_rows`), on an averaged
+  model of the same converter: a single-zero compensator crosses at 20 to 500 Hz against the tank's
+  10.5 kHz double pole, and it buys the recovery (0.60 to 0.38 ms after a 1.8 A step) and the
+  steady-state error (-4.2 mV to nothing) while leaving the excursion exactly where the tank puts it,
+  1.13 to 1.21 V - twenty times the 52.9 mV steady-state drop the tables above quote. Its gain at the
+  resonance rises with the crossover, to 5.95 at 500 Hz, and whether that is stable with the
+  switching in it is not resolved here. Every other table in this file is still the open-loop duty,
+  so their sag with load is exactly what the drops say and there is no compensation hiding it.
 - Efficiency is computed from the input current the switch actually draws, not from an input filter,
   so it excludes the input capacitor's ripple current and any loss ahead of it.
 - The twenty-period window every other table averages over printed an impossible 100.15% for the

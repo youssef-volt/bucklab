@@ -861,5 +861,85 @@
       "loss_w": 0.10979923171132044,
       "efficiency_cost_points": 0.7319948780754697
     }
+  ],
+  "loop": [
+    {
+      "target_hz": 0.0,
+      "kp": 0.0,
+      "crossover_hz": 0.0,
+      "phase_margin_deg": 0.0,
+      "resonance_gain": 0.0,
+      "ran_away": false,
+      "sag_mv": 1213.7522389619878,
+      "settle_ms": 19.999,
+      "final_mv": -52.292585612436326,
+      "arithmetic_mv": 52.9074,
+      "z0_ohm": 0.8049844718999244
+    },
+    {
+      "target_hz": 20.0,
+      "kp": 0.0006322128578552389,
+      "crossover_hz": 20.0,
+      "phase_margin_deg": 90.43118406231459,
+      "resonance_gain": 0.2428631062278568,
+      "ran_away": false,
+      "sag_mv": 1209.996220516458,
+      "settle_ms": 0.5950000000000001,
+      "final_mv": -4.184032052148012,
+      "arithmetic_mv": 52.9074,
+      "z0_ohm": 0.8049844718999244
+    },
+    {
+      "target_hz": 50.0,
+      "kp": 0.001580263572724426,
+      "crossover_hz": 50.0,
+      "phase_margin_deg": 91.07785055269187,
+      "resonance_gain": 0.6070545942905556,
+      "ran_away": false,
+      "sag_mv": 1204.3727905132707,
+      "settle_ms": 0.49799999999999933,
+      "final_mv": -0.10055018118215742,
+      "arithmetic_mv": 52.9074,
+      "z0_ohm": 0.8049844718999244
+    },
+    {
+      "target_hz": 100.0,
+      "kp": 0.003158610686278049,
+      "crossover_hz": 100.0,
+      "phase_margin_deg": 92.15491887325602,
+      "resonance_gain": 1.2133729852258694,
+      "ran_away": false,
+      "sag_mv": 1195.0346449500064,
+      "settle_ms": 0.40699999999999936,
+      "final_mv": -0.00023543579619200727,
+      "arithmetic_mv": 52.9074,
+      "z0_ohm": 0.8049844718999244
+    },
+    {
+      "target_hz": 200.0,
+      "kp": 0.006301949157906865,
+      "crossover_hz": 200.0,
+      "phase_margin_deg": 94.30360003002372,
+      "resonance_gain": 2.420879184538409,
+      "ran_away": false,
+      "sag_mv": 1177.9856618963809,
+      "settle_ms": 0.39599999999999963,
+      "final_mv": -2.2577495428777183e-09,
+      "arithmetic_mv": 52.9074,
+      "z0_ohm": 0.8049844718999244
+    },
+    {
+      "target_hz": 500.0,
+      "kp": 0.015494078414445132,
+      "crossover_hz": 499.99999999999994,
+      "phase_margin_deg": 100.65203996831863,
+      "resonance_gain": 5.952014365281625,
+      "ran_away": false,
+      "sag_mv": 1132.2953749352776,
+      "settle_ms": 0.3779999999999999,
+      "final_mv": 1.0658141036401503e-10,
+      "arithmetic_mv": 52.9074,
+      "z0_ohm": 0.8049844718999244
+    }
   ]
 }

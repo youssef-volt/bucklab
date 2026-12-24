@@ -421,3 +421,36 @@ def test_the_ramp_factor_is_exact_at_a_step_and_falls_to_zero_at_a_period():
     period = 1.0 / (71.2e6)
     assert abs(cv.ramp_peak_factor(0.0, 71.2e6, period) - 1.0) < 0.02
 
+
+
+def test_the_open_loop_control_is_the_arithmetic_drop_and_not_twice_it():
+    """The control the loop section is read against, and the model error that made it read 109 mV.
+
+    The step's steady-state error has to be the drop the rest of the file quotes - (2 - 0.2) A times
+    the series resistance - and an earlier version of this section read exactly twice it, because the
+    resistance was in the inductor's loop and again in the terminal relation. This checks the row
+    against the arithmetic rather than against itself.
+    """
+    rows = cv.loop_rows()
+    open_row = rows[0]
+    assert abs(open_row["final_mv"] + open_row["arithmetic_mv"]) < 1.0, open_row
+    assert open_row["settle_ms"] > 19.0, open_row          # it never comes back
+
+
+def test_the_loop_does_not_touch_the_excursion_and_does_buy_the_recovery():
+    rows = cv.loop_rows()
+    closed = [r for r in rows if r["target_hz"] > 0.0]
+    assert all(abs(r["sag_mv"] - rows[0]["sag_mv"]) < 0.25 * rows[0]["sag_mv"] for r in closed), \
+        [(r["target_hz"], round(r["sag_mv"], 1)) for r in closed]
+    settles = [r["settle_ms"] for r in closed]
+    assert settles == sorted(settles, reverse=True), settles
+    assert closed[-1]["settle_ms"] < 0.8 * closed[0]["settle_ms"], settles
+    assert abs(closed[-1]["final_mv"]) < 0.1 < abs(closed[0]["final_mv"]), \
+        [(r["target_hz"], round(r["final_mv"], 2)) for r in closed]
+
+
+def test_the_resonance_gain_rises_with_the_crossover_and_is_the_bound():
+    rows = [r for r in cv.loop_rows() if r["target_hz"] > 0.0]
+    gains = [r["resonance_gain"] for r in rows]
+    assert gains == sorted(gains), gains
+    assert gains[0] < 0.5 and gains[-1] > 3.0, gains

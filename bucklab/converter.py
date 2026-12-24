@@ -340,6 +340,160 @@ def snubber_markdown(rows) -> str:
     return "\n".join(out)
 
 
+#: the crossovers a voltage-mode loop is swept over, Hz. The tank's own resonance is 10.5 kHz and a
+#: single-zero compensator has no roll-off at it, so the usable range is bounded from below by speed
+#: and from above by the gain the resonance sees.
+LOOP_CROSSOVERS_HZ = (20.0, 50.0, 100.0, 200.0, 500.0)
+
+#: the load step the loop is asked about: a tenth of the design load to the design load, A
+LOOP_STEP_A = (0.2, 2.0)
+
+#: the resistances in the inductor's path, ohm: the high side on, the low side on, and the winding
+LOOP_RDS_ON, LOOP_RDS_LS, LOOP_DCR = 0.020, 0.010, 0.015
+
+
+def loop_plant(inductance_h=12.15e-6, capacitance_f=18.75e-6, r_load_ohm=2.5):
+    """The averaged buck's tank: its resonance in rad/s and the Q the load gives it."""
+    w0 = 1.0 / math.sqrt(inductance_h * capacitance_f)
+    return w0, r_load_ohm * math.sqrt(capacitance_f / inductance_h)
+
+
+def _plant_gain(w, w0, q, vin_v):
+    """``d vout / d duty`` for the averaged buck at a frequency, V per unit duty."""
+    return vin_v / complex(1.0 - (w / w0) ** 2, w / (q * w0))
+
+
+def loop_rows(crossovers_hz=LOOP_CROSSOVERS_HZ, vin_v=12.0, vout_v=5.0, inductance_h=12.15e-6,
+              capacitance_f=18.75e-6, step_a=LOOP_STEP_A, duty_ss=0.4393, dt=1e-6, t_end=25e-3,
+              t_step=5e-3, zero_div=4.0, settle_frac=0.01):
+    """The loop the Limits say is not modelled, and what closing it buys and costs.
+
+    Every other table here runs the duty open loop, so the output sags with load by exactly the drops -
+    ``(D Rds + (1 - D) Rds_ls + DCR) i_out`` - and the Limits say so and stop there. A loop is a
+    compensator on the output voltage, and what the compensator can be is set by the tank rather than
+    by a designer: the tank is L against C with a double pole at ``1 / (2 pi sqrt(L C))`` = 10.5 kHz
+    where the phase is already 180 degrees down, and a single-zero (proportional plus integral)
+    compensator has no roll-off there. So the crossover is bounded twice - from below by how fast the
+    loop has to be, and from above by the loop gain it leaves at the resonance, which for a PI is
+    ``kp wz / w0 * Vin Q`` and has to stay under one or the tank rings itself up.
+
+    The rows are a target crossover each, the gain that puts the loop there, the gain it leaves at the
+    resonance, and the averaged circuit through a load step. The open-loop row is the control: the
+    same circuit, the same step, the duty frozen, and its steady-state error has to be the arithmetic
+    drop the tables above quote - a model whose resistance is charged twice reads twice that, which is
+    what this row is for.
+    """
+    w0, q = loop_plant(inductance_h, capacitance_f, vout_v / step_a[0])
+    r_series = duty_ss * LOOP_RDS_ON + (1.0 - duty_ss) * LOOP_RDS_LS + LOOP_DCR
+    duty_light = (vout_v + step_a[0] * r_series) / vin_v
+    rows = []
+    for target in (0.0,) + tuple(crossovers_hz):
+        kp = wz = pm = res_gain = w_actual = 0.0
+        if target > 0.0:
+            wc = 2.0 * math.pi * target
+            wz = w0 / zero_div
+            #: |C| = kp sqrt(w^2 + wz^2) / w, so the kp that crosses at the target is 1/(|G| |C/kp|)
+            kp = 1.0 / (abs(_plant_gain(wc, w0, q, vin_v))
+                        * (math.sqrt(wc * wc + wz * wz) / wc))
+            def loop_mag(w):
+                c = (kp * complex(0.0, w) + kp * wz) / complex(0.0, w)
+                return abs(c * _plant_gain(w, w0, q, vin_v))
+            lo, hi = 2.0 * math.pi * 1.0, 2.0 * math.pi * 200e3
+            for _ in range(90):
+                mid = math.sqrt(lo * hi)
+                if loop_mag(mid) > 1.0:
+                    lo = mid
+                else:
+                    hi = mid
+            w_actual = math.sqrt(lo * hi)
+            c = (kp * complex(0.0, w_actual) + kp * wz) / complex(0.0, w_actual)
+            t_actual = c * _plant_gain(w_actual, w0, q, vin_v)
+            pm = 180.0 + math.degrees(math.atan2(t_actual.imag, t_actual.real))
+            c_res = (kp * complex(0.0, w0) + kp * wz) / complex(0.0, w0)
+            res_gain = abs(c_res * _plant_gain(w0, w0, q, vin_v))
+        #: the averaged circuit, closed on the output voltage, started in the light-load steady state
+        #: so the only event in the run is the step. The series resistance is in the inductor's loop
+        #: and nowhere else: the capacitor's voltage is the terminal, which is what the load sees.
+        il = step_a[0]
+        vc = vout_v
+        integ = duty_light / (kp * wz) if kp > 0.0 else 0.0
+        duty = duty_light
+        v_min = vc
+        last_out = 0.0
+        for k in range(int(round(t_end / dt))):
+            t = k * dt
+            load = step_a[0] if t < t_step else step_a[1]
+            if target > 0.0:
+                err = vout_v - vc
+                integ += err * dt
+                duty = min(0.95, max(0.0, kp * (err + wz * integ)))
+            dil = (duty * vin_v - il * r_series - vc) / inductance_h
+            dvc = (il - vc / (vout_v / load)) / capacitance_f
+            il += dil * dt
+            vc += dvc * dt
+            if t >= t_step:
+                v_min = min(v_min, vc)
+                if abs(vc - vout_v) > settle_frac * vout_v:
+                    last_out = t - t_step
+        rows.append({"target_hz": target, "kp": kp, "crossover_hz": w_actual / (2.0 * math.pi),
+                     "phase_margin_deg": pm, "resonance_gain": res_gain,
+                     "ran_away": (vout_v - v_min) * 1e3 > 2000.0,
+                     "sag_mv": (vout_v - v_min) * 1e3, "settle_ms": last_out * 1e3,
+                     "final_mv": (vc - vout_v) * 1e3,
+                     "arithmetic_mv": (step_a[1] - step_a[0]) * r_series * 1e3,
+                     "z0_ohm": math.sqrt(inductance_h / capacitance_f)})
+    return rows
+
+
+def loop_markdown(rows) -> str:
+    import textwrap
+    out = ["| the loop | the gain it needs | where it crosses | its phase margin "
+           "| the loop gain at the tank's resonance | the step's excursion | back inside 1% at "
+           "| the error it is left with |",
+           "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        if r["target_hz"] == 0.0:
+            out.append("| open loop | - | - | - | - | %.0f mV | never | %.1f mV |"
+                       % (r["sag_mv"], r["final_mv"]))
+        else:
+            out.append("| %.0f Hz | %.4f | %.0f Hz | %.0f deg | %.2f | %s | %.2f ms | %.2f mV |" % (
+                r["target_hz"], r["kp"], r["crossover_hz"], r["phase_margin_deg"],
+                r["resonance_gain"],
+                "ran away" if r["ran_away"] else "%.0f mV" % r["sag_mv"],
+                r["settle_ms"], r["final_mv"]))
+    out.append("")
+    open_row = rows[0]
+    ok = [r for r in rows if r["target_hz"] > 0.0 and not r["ran_away"]]
+    fast = max(ok, key=lambda r: r["target_hz"])
+    slow = min(ok, key=lambda r: r["target_hz"])
+    out.append(textwrap.fill(
+        "The open-loop row is the control, and it is the arithmetic the rest of this file quotes: the "
+        "error it is left with, %.1f mV, is the steady-state drop to the half millivolt the step's own "
+        "ring leaves, and it never comes back. The first thing the "
+        "loop does not change is the excursion. A 1.8 A step lands on a tank whose characteristic "
+        "impedance is sqrt(L/C) = %.2f ohm, so it is a volt before any compensator moves, and the "
+        "column is between %.0f and %.0f mV at every crossover here - twenty times the steady-state "
+        "drop the tables quote, which is the difference between the number a design is sized on and the "
+        "number the load presents. What the loop buys is everything after the peak: the recovery from "
+        "%.2f ms at %.0f Hz to %.2f ms at %.0f Hz, and the steady-state error from %.1f mV to %.2f, "
+        "which is the integrator arriving. The price is the column beside the phase margin: a PI has "
+        "no roll-off at the tank's 10.5 kHz, so its gain there rises with the crossover, and at %.0f Hz "
+        "it is %.1f - a number this averaged model does not resolve and a switching model would have "
+        "to."
+        % (open_row["final_mv"], open_row["z0_ohm"],
+           min(r["sag_mv"] for r in ok), max(r["sag_mv"] for r in ok),
+           slow["settle_ms"], slow["target_hz"], fast["settle_ms"], fast["target_hz"],
+           slow["final_mv"], fast["final_mv"], fast["target_hz"], fast["resonance_gain"]),
+        width=92))
+    out.append("")
+    out.append(textwrap.fill(
+        "What is still outside it: this is an averaged model, so there is no switching ripple, no "
+        "sampling, no duty limit below 95 per cent and no compensation of the tank's own ring - the "
+        "loop is designed to stay out of its way rather than to damp it, which is what a voltage-mode "
+        "loop with one zero can do.", width=92))
+    return "\n".join(out)
+
+
 def rectifier_loss_w(i_out_a: float, duty_v: float, rds_on_ohm: float, rds_ls_ohm: float,
                      dcr_ohm: float, ripple_a: float) -> float:
     """Conduction loss with a synchronous rectifier, W: the low side is a resistance, not a drop.

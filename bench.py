@@ -959,6 +959,11 @@ def _sec_input_cap(data):
     replace_block(README, "input_cap", input_cap_markdown(data["input_cap"]))
 
 
+def _sec_loop(data):
+    data["loop"] = cv.loop_rows()
+    replace_block(README, "loop", cv.loop_markdown(data["loop"]))
+
+
 #: every section the generator can write, in the order a full run does them. Each one computes its own
 #: rows, stores them in the results document and rewrites its own README block, so `--only <name>`
 #: regenerates one section and leaves the rest of the file exactly as it was. The registry is also the
@@ -981,6 +986,7 @@ SECTIONS = (
     ("rr", _sec_rr, ("rr",)),
     ("coreloss", _sec_coreloss, ("coreloss",)),
     ("input_cap", _sec_input_cap, ("input_cap",)),
+    ("loop", _sec_loop, ("loop",)),
 )
 
 
