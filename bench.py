@@ -619,6 +619,9 @@ __SLEW__
 <h2>The ripple the simulation reports, which is a window and not a number</h2>
 __RIPPLE_WINDOW__
 
+<h2>The loop with the switching in it</h2>
+__LOOP_SWITCH__
+
 <h2>The waveforms</h2>
 <img alt="inductor current over one switching period, and efficiency against load" src="data:image/png;base64,__PNG__">
 
@@ -627,7 +630,9 @@ this repository. Design point: L %.2f uH, C %.2f uF, duty %.4f (%.4f by the shor
 voltage %.4f V simulated against %.4f V from the volt-second balance.</p>
 </main></body></html>
 """
-    html = (html.replace("__DESIGN__", md_to_html(data["design_table"] and md_design(data["design_table"])))
+    html = (html.replace("__LOOP_SWITCH__", md_to_html(sim.loop_switching_markdown(
+        data.get("loop_switching") or sim.loop_switching_rows())))
+            .replace("__DESIGN__", md_to_html(data["design_table"] and md_design(data["design_table"])))
                 .replace("__APPROX__", md_to_html(md_approx(cs)))
                 .replace("__CLOSED__", md_to_html(md_closed_vs_sim(cs)))
                 .replace("__EFF__", md_to_html(md_efficiency(data["efficiency"])))
