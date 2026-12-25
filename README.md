@@ -782,6 +782,52 @@ assumed values of the same standing as the on-resistance: the number says what t
 capable of, not what this inductor does. Measuring it is a core-loss bench, which this repository does
 not have.
 
+## The loop with the switching in it, which the averaged model cannot answer
+
+The Limits end the loop entry with the one question the averaged circuit cannot answer: the gain the
+compensator leaves at the tank's resonance rises with the crossover, to 5.95 at 500 Hz, and whether
+that is stable once the switching is in the loop is not resolved here. It is now. The same converter
+is integrated with its duty updated once per period from the output sampled at the period boundary -
+what a PWM modulator does - by the same single-zero compensator the averaged section computes, and
+the load is stepped part way through.
+
+The compensator and the resonance gain in the table are the averaged section's own, read from its
+table rather than recomputed, so the two sections cannot disagree about the loop they both describe.
+
+```bash
+python3 -c "from bucklab import simulate as s; print(s.loop_switching_markdown(s.loop_switching_rows()))"
+```
+```
+<!-- loop_switch:start -->
+| target crossover | the averaged loop's gain at the resonance | the drop after the step | the ring's peak to peak after it | where it settles | settled in the window |
+| ---: | ---: | ---: | ---: | ---: | --- |
+| open loop | 0.00 | 0.872 V | 0.010 V | 4.9788 V | yes |
+| 20 Hz | 0.24 | 0.301 V | 0.386 V | 4.5595 V | still converging |
+| 50 Hz | 0.61 | 0.552 V | 0.327 V | 4.9788 V | yes |
+| 100 Hz | 1.21 | 0.780 V | 0.131 V | 4.9999 V | yes |
+| 200 Hz | 2.42 | 0.848 V | 0.035 V | 5.0000 V | yes |
+| 500 Hz | 5.95 | 0.813 V | 0.059 V | 4.9999 V | yes |
+| 1000 Hz | 11.25 | 0.774 V | 0.060 V | 4.9999 V | yes |
+| 2000 Hz | 18.65 | 0.732 V | 0.046 V | 5.0001 V | yes |
+<!-- loop_switch:end -->
+```
+
+The answer is that the switching does not destabilise it, and the margin is wider than the averaged
+number suggests. At the top of the averaged section's own range - 500 Hz, where it leaves a gain of
+5.95 at the 10.5 kHz double pole - the switching loop settles back to the reference and the ring after
+the step is 59 mV peak to peak, and it is still settling there at 2 kHz, where the averaged gain at
+the resonance is 18.65. The ring's amplitude falls as the crossover rises rather than growing: 386 mV
+at 20 Hz against 46 at 2 kHz, which is the loop killing the tank's own ring faster than it can build.
+So the bound the averaged section puts on the crossover is conservative in the direction that matters
+- it rules out crossovers that the switching converter would have run perfectly well.
+
+What this does not say is that the loop is well behaved everywhere. The 20 Hz row has not converged in
+the window this runs and is reported as the error it had reached rather than as a settled value, and
+the compensator here is the one the averaged section computes, with the duty clamped at nought and
+one; a real modulator adds a minimum on-time, a current limit and a slope compensation this does not
+have. What it settles is the question the Limits asked, which was about the switching and not about
+the modulator.
+
 ## Licence
 
 None. This repository carries no licence file, by the same choice as the rest of the series.

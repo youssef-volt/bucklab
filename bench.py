@@ -968,6 +968,11 @@ def _sec_loop(data):
 #: rows, stores them in the results document and rewrites its own README block, so `--only <name>`
 #: regenerates one section and leaves the rest of the file exactly as it was. The registry is also the
 #: list a check holds the README to: a section here with no block, or a block with no section, fails.
+def _sec_loop_switching(data):
+    data["loop_switching"] = sim.loop_switching_rows()
+    replace_block(README, "loop_switch", sim.loop_switching_markdown(data["loop_switching"]))
+
+
 SECTIONS = (
     ("design", _sec_design, ("design",)),
     ("closed_vs_sim", _sec_closed_vs_sim, ("closed_vs_sim", "approx")),
@@ -982,6 +987,7 @@ SECTIONS = (
     ("dead_time", _sec_dead_time, ("dead_time",)),
     ("rectifier_res", _sec_rectifier_res, ("rectifier_res",)),
     ("ripple_window", _sec_ripple_window, ("ripple_window",)),
+    ("loop_switching", _sec_loop_switching, ("loop_switch",)),
     ("ripple_step", _sec_ripple_step, ("ripple_step",)),
     ("rr", _sec_rr, ("rr",)),
     ("coreloss", _sec_coreloss, ("coreloss",)),

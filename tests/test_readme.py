@@ -10,6 +10,8 @@ import pathlib
 import re
 import sys
 
+from bucklab import simulate as sim
+
 import bench
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -223,3 +225,10 @@ def test_ripple_step_is_the_integrator_and_not_the_window():
     assert abs(case["step_v"]) > 0.005, case["step_v"]
     # and the README quotes the table and the paragraph that reads it
     assert bench.ripple_step_markdown(case) in README.read_text()
+
+
+def test_the_readme_quotes_the_switching_loop_table():
+    text = README.read_text()
+    for line in sim.loop_switching_markdown(sim.loop_switching_rows()).splitlines():
+        assert line in text, line
+

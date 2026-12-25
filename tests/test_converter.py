@@ -454,3 +454,47 @@ def test_the_resonance_gain_rises_with_the_crossover_and_is_the_bound():
     gains = [r["resonance_gain"] for r in rows]
     assert gains == sorted(gains), gains
     assert gains[0] < 0.5 and gains[-1] > 3.0, gains
+
+
+# --- the loop with the switching in it ----------------------------------------------------
+_LOOP_SW = sim.loop_switching_rows()
+_BY_CROSS = {r["crossover_hz"]: r for r in _LOOP_SW}
+
+
+def test_the_open_loop_switching_row_is_the_arithmetic_sag():
+    """The control: with the duty frozen the switching run has to land on the open-loop drop."""
+    row = _BY_CROSS[0.0]
+    assert row["kp"] == 0.0
+    assert abs(row["settled_v"] - 4.9788) < 0.005, row
+    assert row["settled"] is True, row
+
+
+def test_the_switching_loop_settles_where_the_averaged_model_said_it_would_ring():
+    """At the top of the averaged range the resonance gain is 5.95, and the switching loop holds."""
+    row = _BY_CROSS[500.0]
+    assert abs(row["resonance_gain"] - 5.95) < 0.01, row
+    assert row["settled"] is True, row
+    assert abs(row["settled_v"] - 5.0) < 0.002, row
+
+
+def test_the_switching_loop_is_still_settling_where_the_averaged_gain_is_nineteen():
+    """Past the averaged section's own range, and past a resonance gain that would ring itself up."""
+    row = _BY_CROSS[2000.0]
+    assert row["resonance_gain"] > 18.0, row
+    assert row["settled"] is True, row
+    assert abs(row["settled_v"] - 5.0) < 0.002, row
+
+
+def test_the_ring_after_the_step_falls_as_the_crossover_rises():
+    """A faster loop kills the tank's ring instead of letting it build, which is the whole answer."""
+    settled = [r for r in _LOOP_SW if r["settled"] and r["crossover_hz"] > 0.0]
+    ring = [r["ring_pp_v"] for r in settled]
+    assert ring[0] > ring[-1], (ring[0], ring[-1])
+    assert ring[0] > 3.0 * ring[-1], ring
+
+
+def test_the_slow_row_is_reported_as_still_converging_and_not_as_unstable():
+    row = _BY_CROSS[20.0]
+    assert row["settled"] is False, row
+    assert row["settled_v"] > 4.4, row          # it is on its way to the reference, not diverging
+

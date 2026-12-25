@@ -18,6 +18,8 @@ whose loop is open can beat against its own resonance.
 
 from __future__ import annotations
 
+import math
+
 
 def steady_vout(vin_v, duty_v, i_out_a=0.0, rds_on_ohm=0.0, dcr_ohm=0.0, vf_v=0.0):
     """The output voltage the volt-second balance gives for this duty, V."""
@@ -275,6 +277,132 @@ def run(vin_v: float, duty_v: float, inductance_h: float, capacitance_f: float, 
     if trace:
         out.update({"t": trace_t, "il": trace_il, "vout": trace_vc})
     return out
+
+
+def run_loop(vin_v: float = 12.0, vout_ref_v: float = 5.0, inductance_h: float = 12.15e-6,
+             capacitance_f: float = 18.75e-6, fsw_hz: float = 400e3, r_load_ohm: float = 2.5,
+             kp: float = 0.0, wz: float = 0.0, steps_per_period: int = 200,
+             periods: int = 8000, step_period: int = 2000, r_step: float | None = None,
+             dcr_ohm: float = 0.0, rds_on_ohm: float = 0.0, vf_v: float = 0.0):
+    """The same converter with the loop closed in the switching model, not the averaged one.
+
+    The Limits end the loop entry with the one question the averaged model cannot answer: the gain it
+    leaves at the tank's resonance rises with the crossover, to 5.95 at 500 Hz, and whether that is
+    stable with the switching in it is not resolved there. This closes the loop on the switching
+    converter: the duty is updated once per period from the output sampled at the period boundary, by
+    the same single-zero compensator, and the load is stepped part way through.
+
+    The duty is held for the whole period it was computed for, which is what a PWM modulator does, and
+    the compensator is the one the averaged section uses - proportional plus integral, ``kp (1 + wz /
+    s)``, integrated on the sampled error at the switching rate rather than continuously.
+
+    Returns the output trace at the period boundaries, the duty, and the overshoot and settling of the
+    step, so a caller can ask whether the row diverged rather than only how far it went.
+    """
+    period = 1.0 / fsw_hz
+    h = period / steps_per_period
+    r_step = r_load_ohm if r_step is None else r_step
+    il = vout_ref_v / r_load_ohm
+    vc = vout_ref_v
+    integ = 0.0
+    duty = (vout_ref_v + vf_v) / vin_v
+    trace, duties = [], []
+    for k in range(periods):
+        r_now = r_load_ohm if k < step_period else r_step
+        err = vout_ref_v - vc
+        integ += err * period
+        d = duty if kp == 0.0 else kp * err + kp * wz * integ
+        d = min(max(d, 0.0), 1.0)
+        duty = d
+        on_steps = int(round(d * steps_per_period))
+        for i in range(steps_per_period):
+            on = i < on_steps
+            def deriv(il_, vc_):
+                if on:
+                    return ((vin_v - vc_ - il_ * (rds_on_ohm + dcr_ohm)) / inductance_h,
+                            (il_ - vc_ / r_now) / capacitance_f)
+                if il_ > 0.0:
+                    return ((-vc_ - il_ * dcr_ohm - vf_v) / inductance_h,
+                            (il_ - vc_ / r_now) / capacitance_f)
+                return 0.0, (il_ - vc_ / r_now) / capacitance_f
+            k1 = deriv(il, vc)
+            k2 = deriv(il + 0.5 * h * k1[0], vc + 0.5 * h * k1[1])
+            k3 = deriv(il + 0.5 * h * k2[0], vc + 0.5 * h * k2[1])
+            k4 = deriv(il + h * k3[0], vc + h * k3[1])
+            nxt_il = il + h * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]) / 6.0
+            nxt_vc = vc + h * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]) / 6.0
+            if not on and nxt_il < 0.0:
+                nxt_il = 0.0
+            il, vc = nxt_il, nxt_vc
+        trace.append(vc)
+        duties.append(d)
+    return {"vout": trace, "duty": duties, "period": period,
+            "step_index": step_period, "r_load": r_load_ohm, "r_step": r_step}
+
+
+#: crossovers to close the switching loop at, Hz. The averaged section runs 20 to 500 and says the
+#: gain it leaves at the tank's resonance rises to 5.95 at the top of that range without resolving
+#: whether the switching keeps it stable; this runs the same range and past it.
+LOOP_SWITCH_CROSSOVERS_HZ = (0.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0)
+
+
+def loop_switching_rows(crossovers=LOOP_SWITCH_CROSSOVERS_HZ, vin_v: float = 12.0,
+                        vout_v: float = 5.0, inductance_h: float = 12.15e-6,
+                        capacitance_f: float = 18.75e-6, fsw_hz: float = 400e3,
+                        r_load_ohm: float = 2.5, step_to_ohm: float = 2.5 / 1.8,
+                        zero_div: float = 4.0, periods: int = 8000, step_period: int = 2000,
+                        dcr_ohm: float = 0.0, rds_on_ohm: float = 0.0, vf_v: float = 0.0):
+    """The averaged loop's crossovers, run in the switching model.
+
+    For each target the compensator is the one the averaged section computes - a single zero at a
+    quarter of the tank's resonance and the kp that crosses where the target says - and the loop is
+    then closed on the switching converter. The averaged model's own prediction is carried alongside
+    so the two can be read against each other: ``resonance_gain`` is the loop gain it leaves at the
+    double pole, which is the number the Limits stop at.
+    """
+    from bucklab import converter as C
+    w0, q = C.loop_plant(inductance_h, capacitance_f, r_load_ohm)
+    wz = w0 / zero_div
+    rows = []
+    for target in crossovers:
+        #: the compensator and the resonance gain come from the averaged section's own table, so the
+        #: two sections cannot disagree about the loop they are both describing
+        averaged = C.loop_rows(crossovers_hz=(target,) if target > 0.0 else (),
+                               vin_v=vin_v, vout_v=vout_v, inductance_h=inductance_h,
+                               capacitance_f=capacitance_f, zero_div=zero_div)[-1]
+        kp = averaged["kp"]
+        res_gain = averaged["resonance_gain"]
+        run = run_loop(vin_v=vin_v, vout_ref_v=vout_v, inductance_h=inductance_h,
+                       capacitance_f=capacitance_f, fsw_hz=fsw_hz, r_load_ohm=r_load_ohm,
+                       kp=kp, wz=wz, periods=periods, step_period=step_period,
+                       r_step=step_to_ohm, dcr_ohm=dcr_ohm, rds_on_ohm=rds_on_ohm, vf_v=vf_v)
+        v = run["vout"]
+        pre = sum(v[step_period - 200:step_period]) / 200.0
+        post = v[step_period:]
+        settled = sum(v[-200:]) / 200.0
+        tail = v[-2000:]
+        after = post[100:600]
+        rows.append({"crossover_hz": target, "kp": kp, "resonance_gain": res_gain,
+                     "pre_v": pre, "dip_v": pre - min(post),
+                     "ring_pp_v": max(after) - min(after),
+                     "settled_v": settled, "error_v": settled - vout_v,
+                     #: settled means the last two windows agree, not that the output is where it was
+                     #: asked to be: a slow loop can still be converging at the end of the run, and
+                     #: calling that unstable would be the wrong claim about it
+                     "settled": abs(settled - sum(v[-400:-200]) / 200.0) < 1e-3})
+    return rows
+
+
+def loop_switching_markdown(rows) -> str:
+    out = ["| target crossover | the averaged loop's gain at the resonance | the drop after the step "
+           "| the ring's peak to peak after it | where it settles | settled in the window |",
+           "| ---: | ---: | ---: | ---: | ---: | --- |"]
+    for r in rows:
+        out.append("| %s | %.2f | %.3f V | %.3f V | %.4f V | %s |" % (
+            "open loop" if r["crossover_hz"] == 0.0 else "%.0f Hz" % r["crossover_hz"],
+            r["resonance_gain"], r["dip_v"], r["ring_pp_v"], r["settled_v"],
+            "yes" if r["settled"] else "still converging"))
+    return "\n".join(out)
 
 
 def step_check(vin_v=12.0, duty_v=0.4393, inductance_h=12.15e-6, capacitance_f=18.75e-6,
