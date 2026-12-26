@@ -830,4 +830,4 @@ the modulator.
 
 ## Licence
 
-None. This repository carries no licence file, by the same choice as the rest of the series.
+MIT, see [LICENSE](LICENSE).
