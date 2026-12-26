@@ -232,3 +232,17 @@ def test_the_readme_quotes_the_switching_loop_table():
     for line in sim.loop_switching_markdown(sim.loop_switching_rows()).splitlines():
         assert line in text, line
 
+def test_no_limits_sentence_says_a_thing_is_absent_and_then_prices_it():
+    """An edit that cuts a sentence in half leaves the Limits claiming both.
+
+    This is the defect the series carried in five repositories on 26 December: a sentence that
+    says a thing is "still absent" and, in the same breath, cites the section that prices it.
+    """
+    import pathlib
+    import re
+    text = pathlib.Path(__file__).resolve().parents[1].joinpath("README.md").read_text()
+    limits = re.search(r"^## Limits\n(.*?)(?=^## |\Z)", text, re.S | re.M).group(1)
+    bad = [s.strip()[:100] for s in re.split(r"(?<=\.)\s+", limits.replace("\n", " "))
+           if re.search(r"still absent|still missing|is missing|not modelled", s, re.I)
+           and re.search(r"priced in the section|is in now|priced now", s, re.I)]
+    assert not bad, bad
