@@ -5,6 +5,7 @@
   <img alt="deps" src="https://img.shields.io/badge/deps-matplotlib-0b7285?style=flat-square">
   <img alt="buck" src="https://img.shields.io/badge/buck-time%20domain-1f6f43?style=flat-square">
   <img alt="code licence" src="https://img.shields.io/badge/code%20licence-MIT-1f6f43?style=flat-square">
+  <img alt="ci" src="https://github.com/youssef-volt/bucklab/actions/workflows/ci.yml/badge.svg">
 </p>
 
 A buck converter designed from its ripple specs, priced for what it loses, and checked against a
@@ -32,6 +33,12 @@ rm -rf results figures docs/index.html
 python3 bench.py
 git status --short          # must be empty
 ```
+
+The workflow in `.github/workflows/ci.yml` runs that on every push - clear, regenerate, require
+`git status` empty - and then the checks. The badge above is that run. numpy and matplotlib are
+pinned in the workflow to the versions the committed numbers and figure came from, because an
+unpinned matplotlib writes its version into the PNG and would turn a version difference into a
+changed figure.
 
 ## The design
 

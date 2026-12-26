@@ -1,0 +1,26 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  rebuild-and-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # pinned to the versions the committed numbers and the committed figure were produced with:
+      # an unpinned matplotlib writes its version into the PNG metadata, and then this job would
+      # report a version difference as a changed figure
+      - run: python -m pip install "numpy==2.2.6" "matplotlib==3.10.9" pytest
+      - name: the committed tables and figure are what this code produces
+        run: |
+          rm -rf results figures docs/index.html
+          python bench.py
+          git status --short
+          test -z "$(git status --short)"
+      - name: the checks
+        run: python -m pytest -q
