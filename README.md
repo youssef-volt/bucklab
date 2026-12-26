@@ -34,11 +34,14 @@ python3 bench.py
 git status --short          # must be empty
 ```
 
-The workflow in `.github/workflows/ci.yml` runs that on every push - clear, regenerate, require
-`git status` empty - and then the checks. The badge above is that run. numpy and matplotlib are
-pinned in the workflow to the versions the committed numbers and figure came from, because an
-unpinned matplotlib writes its version into the PNG and would turn a version difference into a
-changed figure.
+The workflow in `.github/workflows/ci.yml` runs that on every push and then the checks. The badge
+above is that run. On a runner the byte check is split, because the runner is not the machine the
+committed files were written on: the README, the page and the figure have to come back byte for byte,
+and `results/bench.json` is compared number by number with a relative tolerance of 1e-9 by
+`tools/check_committed.py`, which prints the largest difference it found. The first run of this job
+under 3.12 left exactly that one file modified with everything else identical, which is the
+difference between a machine and a wrong number. numpy, matplotlib and the interpreter are pinned to
+the versions the committed files came from.
 
 ## The design
 
